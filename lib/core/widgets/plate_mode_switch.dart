@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 /// Переключатель «Нестандартный номер» для форм авто.
 class PlateModeSwitch extends StatelessWidget {

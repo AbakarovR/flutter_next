@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../core/widgets/glass.dart';
 import '../features/clients/ui/clients_page.dart';

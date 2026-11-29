@@ -45,6 +45,7 @@ dependencies:
   share_plus: ^13.3.1
   path_provider: ^2.1.6
 
+  cupertino_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

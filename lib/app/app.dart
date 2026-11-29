@@ -1,6 +1,5 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'home_shell.dart';
 
@@ -31,10 +30,7 @@ class OilProApp extends StatelessWidget {
       ),
       locale: Locale('ru'),
       supportedLocales: [Locale('ru'), Locale('en')],
-      localizationsDelegates: [
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
+      localizationsDelegates: [GlobalCupertinoLocalizations.delegate],
       home: HomeShell(),
     );
   }

@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 /// Круглый аватар с инициалами: «Иван Петров» → «ИП».
 /// Цвет выбирается по имени, поэтому у одного клиента он всегда один и тот же.

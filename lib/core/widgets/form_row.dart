@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 /// Строка формы: слева подпись, справа поле ввода.
 /// Вынесли в отдельный виджет, чтобы не копировать одно и то же
