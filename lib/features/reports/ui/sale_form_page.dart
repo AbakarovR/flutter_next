@@ -61,14 +61,14 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
       );
       return;
     }
+    final price = parseMoney(_price.text);
+    if (price <= 0) {
+      setState(() => _error = 'Укажите цену продажи больше нуля');
+      return;
+    }
     final ok = await ref
         .read(reportsRepositoryProvider)
-        .sell(
-          _p,
-          qtyMilli: qty,
-          priceKopecks: parseMoney(_price.text),
-          note: _note.text,
-        );
+        .sell(_p, qtyMilli: qty, priceKopecks: price, note: _note.text);
     if (!mounted) return;
     if (!ok) {
       setState(() => _error = 'Остаток изменился. Проверьте количество.');

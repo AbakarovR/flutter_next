@@ -1,6 +1,3 @@
-import 'package:drift/drift.dart';
-
-import '../../../core/database/app_database.dart';
 import 'orders_repository.dart';
 
 /// Дополнительные методы для работ. extension добавляет их к
@@ -9,19 +6,25 @@ extension WorkExtras on OrdersRepository {
   /// Последняя цена каждой работы: «Замена масла» → 80000 (копейки).
   /// Берём из прошлых заказов, новые строки перекрывают старые.
   Future<Map<String, int>> lastWorkPrices() async {
-    final rows =
-        await (db.select(db.orderItems)
-              ..where(
-                (i) => i.kind.equalsValue(ItemKind.work) & i.deletedAt.isNull(),
-              )
-              ..orderBy([(i) => OrderingTerm.desc(i.createdAt)]))
-            .get();
-
-    final prices = <String, int>{};
-    for (final r in rows) {
-      if (r.priceKopecks > 0) prices.putIfAbsent(r.title, () => r.priceKopecks);
-    }
-    return prices;
+    final rows = await db
+        .customSelect(
+          '''
+      SELECT title, price_kopecks FROM (
+        SELECT title, price_kopecks,
+               ROW_NUMBER() OVER (
+                 PARTITION BY title ORDER BY created_at DESC, rowid DESC
+               ) AS rn
+        FROM order_items
+        WHERE kind = 'work' AND deleted_at IS NULL AND price_kopecks > 0
+      ) WHERE rn = 1
+    ''',
+          readsFrom: {db.orderItems},
+        )
+        .get();
+    return {
+      for (final r in rows)
+        r.read<String>('title'): r.read<int>('price_kopecks'),
+    };
   }
 
   /// Добавляет несколько работ одним действием (название, цена в копейках).

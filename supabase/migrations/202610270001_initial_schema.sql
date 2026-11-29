@@ -146,7 +146,12 @@ create table public.products (
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
   name text not null,
-  kind text not null check (kind in ('oil', 'filter', 'fluid', 'gearOil', 'other')),
+  kind text not null check (kind in (
+    'oil', 'filter', 'fluid', 'gearOil', 'other',
+    'oilFilter', 'airFilter', 'cabinFilter', 'antifreeze', 'tosol',
+    'distilledWater', 'washerFluid', 'brakeFluid',
+    'sparkPlug', 'ignitionCoil', 'ignitionModule'
+  )),
   unit text not null default 'шт',
   price_kopecks bigint not null default 0 check (price_kopecks >= 0),
   cost_kopecks bigint not null default 0 check (cost_kopecks >= 0),

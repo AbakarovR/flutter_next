@@ -34,6 +34,19 @@ class BackupService {
 
   final AppDatabase db;
 
+  /// Снимок данных до последнего восстановления. Живёт, пока открыто приложение.
+  String? _previousSnapshot;
+
+  bool get canUndoRestore => _previousSnapshot != null;
+
+  /// Возвращает данные, которые были до последнего восстановления.
+  Future<void> undoRestore() async {
+    final snapshot = _previousSnapshot;
+    if (snapshot == null) return;
+    await restoreBackup(snapshot);
+    _previousSnapshot = null;
+  }
+
   /// Формирует согласованный снимок всех таблиц в одной транзакции чтения.
   Future<String> createBackup() => db.transaction(() async {
     final data = <String, Object?>{
@@ -88,6 +101,7 @@ class BackupService {
   /// клиенты, автомобили и товары.
   Future<void> restoreBackup(String contents) async {
     final rows = _decode(contents);
+    final snapshot = await createBackup();
     await db.transaction(() async {
       await db.delete(db.orderItems).go();
       await db.delete(db.stockMovements).go();
@@ -125,6 +139,7 @@ class BackupService {
         }
       });
     });
+    _previousSnapshot = snapshot;
   }
 
   _BackupRows _decode(String contents) {

@@ -5,6 +5,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/widgets/form_row.dart';
 import '../../../core/widgets/ui_kit.dart';
+import '../../../core/widgets/save_guard.dart';
 import '../providers.dart';
 
 /// Экран «Пополнить»: привезли или купили товар.
@@ -16,7 +17,8 @@ class StockReceiptPage extends ConsumerStatefulWidget {
   ConsumerState<StockReceiptPage> createState() => _StockReceiptPageState();
 }
 
-class _StockReceiptPageState extends ConsumerState<StockReceiptPage> {
+class _StockReceiptPageState extends ConsumerState<StockReceiptPage>
+    with SaveGuard<StockReceiptPage> {
   final _qty = TextEditingController();
   late final _cost = TextEditingController(
     text: widget.product.costKopecks > 0
@@ -34,7 +36,7 @@ class _StockReceiptPageState extends ConsumerState<StockReceiptPage> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  Future<void> _save() => guarded(() async {
     final qty = parseQty(_qty.text);
     if (qty <= 0) {
       setState(() => _error = 'Укажите, сколько привезли (больше нуля)');
@@ -50,7 +52,7 @@ class _StockReceiptPageState extends ConsumerState<StockReceiptPage> {
           note: _note.text,
         );
     if (mounted) Navigator.pop(context);
-  }
+  });
 
   @override
   Widget build(BuildContext context) {

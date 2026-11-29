@@ -6,6 +6,9 @@ import '../../../core/widgets/form_row.dart';
 import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../../clients/data/quick_create.dart';
+import '../../clients/client_validation.dart';
+import '../../../core/widgets/save_guard.dart';
+import '../../../core/widgets/plate_mode_switch.dart';
 import '../../clients/providers.dart';
 
 /// Результат: кого и какую машину создали.
@@ -26,7 +29,8 @@ class QuickCarPage extends ConsumerStatefulWidget {
   ConsumerState<QuickCarPage> createState() => _QuickCarPageState();
 }
 
-class _QuickCarPageState extends ConsumerState<QuickCarPage> {
+class _QuickCarPageState extends ConsumerState<QuickCarPage>
+    with SaveGuard<QuickCarPage> {
   bool get _looksLikePlate => RegExp(r'\d').hasMatch(widget.initialQuery);
 
   late final _name = TextEditingController(
@@ -40,6 +44,7 @@ class _QuickCarPageState extends ConsumerState<QuickCarPage> {
   final _model = TextEditingController();
   final _mileage = TextEditingController();
   String? _error;
+  bool _anyPlate = false;
 
   @override
   void dispose() {
@@ -49,40 +54,82 @@ class _QuickCarPageState extends ConsumerState<QuickCarPage> {
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if ([_name, _plate, _brand, _model].any((c) => c.text.trim().isEmpty)) {
-      setState(() => _error = 'Заполните имя, госномер, марку и модель');
+  Future<void> _save() => guarded(() async {
+    final nameError = ClientValidation.validateName(_name.text);
+    if (nameError != null) {
+      setState(() => _error = nameError);
       return;
     }
     final plate = normalizePlate(_plate.text);
+    if (!isValidPlate(plate, anyFormat: _anyPlate)) {
+      setState(
+        () => _error = _anyPlate
+            ? 'Номер: 3–12 букв и цифр'
+            : 'Введите госномер в формате А123ВС77',
+      );
+      return;
+    }
+    final brandError = ClientValidation.validateVehicleName(
+      _brand.text,
+      'марку автомобиля',
+    );
+    if (brandError != null) {
+      setState(() => _error = brandError);
+      return;
+    }
+    final modelError = ClientValidation.validateVehicleName(
+      _model.text,
+      'модель автомобиля',
+    );
+    if (modelError != null) {
+      setState(() => _error = modelError);
+      return;
+    }
+    final rawPhone = _phone.text.trim();
+    final phone = rawPhone.isEmpty
+        ? null
+        : ClientValidation.normalizePhone(rawPhone);
+    if (rawPhone.isNotEmpty && phone == null) {
+      setState(() => _error = 'Проверьте телефон: нужно 10 цифр');
+      return;
+    }
+    final kmText = _mileage.text.trim().isEmpty ? '0' : _mileage.text.trim();
+    final mileageError = ClientValidation.validateMileage(kmText);
+    if (mileageError != null) {
+      setState(() => _error = mileageError);
+      return;
+    }
+    final km = int.parse(kmText);
 
-    // Не создаём дубль: машина с таким номером уже может быть в базе.
-    final clients = ref.read(clientsListProvider).value ?? [];
-    for (final i in clients) {
-      if (i.vehicles.any((v) => v.plate == plate)) {
-        setState(
-          () => _error =
-              'Автомобиль $plate уже есть у клиента «${i.client.name}». Выберите его в списке.',
-        );
-        return;
-      }
+    // Дубль проверяем по базе, а не по снимку списка на экране.
+    final repo = ref.read(clientsRepositoryProvider);
+    if (await repo.vehiclePlateExists(plate)) {
+      if (!mounted) return;
+      final clients = ref.read(clientsListProvider).value ?? [];
+      final owner = clients
+          .where((i) => i.vehicles.any((v) => v.plate == plate))
+          .firstOrNull;
+      setState(
+        () => _error = owner == null
+            ? 'Автомобиль $plate уже есть в базе. Выберите его в списке.'
+            : 'Автомобиль $plate уже есть у клиента «${owner.client.name}». '
+                  'Выберите его в списке.',
+      );
+      return;
     }
 
-    final km = int.tryParse(_mileage.text.trim()) ?? 0;
-    final ids = await ref
-        .read(clientsRepositoryProvider)
-        .addClientWithVehicle(
-          name: _name.text,
-          phone: _phone.text,
-          plate: plate,
-          brand: _brand.text,
-          model: _model.text,
-          mileage: km,
-        );
+    final ids = await repo.addClientWithVehicle(
+      name: ClientValidation.cleanText(_name.text),
+      phone: phone,
+      plate: plate,
+      brand: ClientValidation.cleanText(_brand.text),
+      model: ClientValidation.cleanText(_model.text),
+      mileage: km,
+    );
     if (mounted) {
       Navigator.pop(context, NewCar(ids.clientId, ids.vehicleId, km));
     }
-  }
+  });
 
   @override
   Widget build(BuildContext context) => FormPage(
@@ -109,13 +156,21 @@ class _QuickCarPageState extends ConsumerState<QuickCarPage> {
       ),
       LiquidSection(
         header: const Text('Госномер'),
-        footer: const Text('Можно латиницей, программа исправит сама.'),
+        footer: Text(
+          _anyPlate
+              ? 'Любой номер из букв и цифр.'
+              : 'Можно латиницей, программа исправит сама.',
+        ),
         children: [
           FormRow(
             label: 'Номер',
             controller: _plate,
-            placeholder: 'А123ВС77',
+            placeholder: _anyPlate ? 'Номер' : 'А123ВС77',
             capitalization: TextCapitalization.characters,
+          ),
+          PlateModeSwitch(
+            value: _anyPlate,
+            onChanged: (v) => setState(() => _anyPlate = v),
           ),
           ListenableBuilder(
             listenable: _plate,

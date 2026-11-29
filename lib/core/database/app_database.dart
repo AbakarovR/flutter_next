@@ -107,6 +107,7 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      await _ensureIndexes();
       await customStatement('''
         CREATE TABLE IF NOT EXISTS sync_clock (
           id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -216,4 +217,31 @@ class AppDatabase extends _$AppDatabase {
           );
         }
       });
+
+  /// Индексы для частых фильтров и соединений. IF NOT EXISTS делает вызов
+  /// безопасным и дешёвым при каждом запуске, миграция версии не нужна.
+  Future<void> _ensureIndexes() async {
+    const statements = [
+      'CREATE INDEX IF NOT EXISTS orders_status_completed_idx '
+          'ON orders (status, completed_at)',
+      'CREATE INDEX IF NOT EXISTS orders_vehicle_idx ON orders (vehicle_id)',
+      'CREATE INDEX IF NOT EXISTS orders_client_idx ON orders (client_id)',
+      'CREATE INDEX IF NOT EXISTS order_items_order_idx '
+          'ON order_items (order_id)',
+      'CREATE INDEX IF NOT EXISTS order_items_product_idx '
+          'ON order_items (product_id)',
+      'CREATE INDEX IF NOT EXISTS stock_movements_product_idx '
+          'ON stock_movements (product_id, created_at)',
+      'CREATE INDEX IF NOT EXISTS stock_movements_order_idx '
+          'ON stock_movements (order_id)',
+      'CREATE INDEX IF NOT EXISTS vehicles_client_idx '
+          'ON vehicles (client_id)',
+      'CREATE INDEX IF NOT EXISTS sales_created_idx ON sales (created_at)',
+      'CREATE INDEX IF NOT EXISTS expenses_created_idx '
+          'ON expenses (created_at)',
+    ];
+    for (final sql in statements) {
+      await customStatement(sql);
+    }
+  }
 }

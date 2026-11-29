@@ -112,7 +112,7 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
                 LiquidSection(
                   header: const Text('Заметка'),
                   footer: const Text(
-                    'Например: «любит синтетику», «звонить после 18:00».',
+                    'Какая-то дополнительная информация о клиенте.',
                   ),
                   children: [
                     FormRow(

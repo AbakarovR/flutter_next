@@ -1,14 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
+import 'features/backup/data/auto_backup.dart';
+import 'features/backup/providers.dart';
 
 void main() {
-  // Нужно, если до runApp мы будем вызывать нативный код
-  // (например, открывать базу данных). На будущее.
   WidgetsFlutterBinding.ensureInitialized();
 
-  // ProviderScope хранит всё состояние Riverpod.
-  // Без него провайдеры не заработают.
-  runApp(const ProviderScope(child: OilProApp()));
+  // Контейнер создаём вручную, чтобы запустить автокопию вне экранов.
+  final container = ProviderContainer();
+
+  // Через несколько секунд после запуска, чтобы не мешать первому кадру.
+  unawaited(
+    Future<void>.delayed(
+      const Duration(seconds: 5),
+      () => AutoBackup(container.read(backupServiceProvider)).runIfDue(),
+    ),
+  );
+
+  runApp(
+    UncontrolledProviderScope(container: container, child: const OilProApp()),
+  );
 }

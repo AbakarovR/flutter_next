@@ -117,7 +117,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       'Заменить текущие данные?',
       'Из файла будут восстановлены клиенты: ${summary.clients}, '
           'автомобили: ${summary.vehicles}, товары: ${summary.products}, '
-          'заказы: ${summary.orders}. Текущая база будет заменена.',
+          'заказы: ${summary.orders}. Текущая база будет заменена. Сначала рекомендуется сделать резервную копию.',
       action: 'Восстановить',
       destructive: true,
     );
@@ -131,6 +131,28 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       _showMessage(error.message, error: true);
     } catch (error) {
       _showMessage('Не удалось восстановить данные: $error', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _undo() async {
+    final confirmed = await confirm(
+      context,
+      'Отменить восстановление?',
+      'Вернутся данные, которые были до восстановления. '
+          'Текущие данные будут заменены.',
+      action: 'Вернуть',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await ref.read(backupServiceProvider).undoRestore();
+      _showMessage('Данные возвращены.');
+    } catch (error) {
+      _showMessage('Не удалось вернуть данные: $error', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -161,6 +183,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             trailing: const CupertinoListTileChevron(),
             onTap: _busy ? null : _import,
           ),
+          if (ref.read(backupServiceProvider).canUndoRestore)
+            CupertinoListTile(
+              leading: const Icon(CupertinoIcons.arrow_uturn_left),
+              title: const Text('Отменить восстановление'),
+              subtitle: const Text('Вернуть данные, которые были до него'),
+              trailing: const CupertinoListTileChevron(),
+              onTap: _busy ? null : _undo,
+            ),
         ],
       ),
       if (_busy) const Loading(),

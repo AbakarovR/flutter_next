@@ -131,13 +131,33 @@ class InventoryRepository {
     );
   }
 
-  /// Старые заказы не пострадают: в строках заказа хранится
-  /// снимок названия и цены.
-  Future<void> softDeleteProduct(String id) {
+  /// Старые заказы не пострадают: в строках хранится снимок названия и цены.
+  /// Возвращает false, если товар лежит в заказе «В работе».
+  Future<bool> softDeleteProduct(String id) {
     final now = DateTime.now();
-    return (db.update(db.products)..where((p) => p.id.equals(id))).write(
-      ProductsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
-    );
+    return db.transaction(() async {
+      final used =
+          await (db.select(db.orderItems).join([
+                  innerJoin(
+                    db.orders,
+                    db.orders.id.equalsExp(db.orderItems.orderId),
+                  ),
+                ])
+                ..where(
+                  db.orderItems.productId.equals(id) &
+                      db.orderItems.deletedAt.isNull() &
+                      db.orders.deletedAt.isNull() &
+                      db.orders.status.equalsValue(OrderStatus.draft),
+                )
+                ..limit(1))
+              .get();
+      if (used.isNotEmpty) return false;
+
+      await (db.update(db.products)..where((p) => p.id.equals(id))).write(
+        ProductsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+      return true;
+    });
   }
 
   // ───────────── Движения склада ─────────────

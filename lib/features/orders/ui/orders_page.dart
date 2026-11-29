@@ -25,6 +25,7 @@ class OrdersPage extends ConsumerStatefulWidget {
 class _OrdersPageState extends ConsumerState<OrdersPage> {
   String _query = '';
   int _tab = 0; // 0 все, 1 в работе, 2 проведены (порядок как у OrderStatus)
+  int _daysShown = 14; // сколько дней проведённых заказов показываем
 
   bool _isDraft(OrderListItem i) => i.order.status == OrderStatus.draft;
 
@@ -68,6 +69,13 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     for (final i in done) {
       byDay.putIfAbsent(dayTitle(i.order.completionDate), () => []).add(i);
     }
+
+    // При поиске показываем все совпадения, без поиска только последние дни.
+    final dayEntries = byDay.entries.toList();
+    final visibleDays = _query.trim().isNotEmpty
+        ? dayEntries
+        : dayEntries.take(_daysShown).toList();
+    final hiddenDays = dayEntries.length - visibleDays.length;
 
     return LargeTitlePage(
       title: 'Заказы',
@@ -132,7 +140,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
               header: const Text('В работе'),
               children: [for (final i in active) _tile(i)],
             ),
-          for (final e in byDay.entries)
+          for (final e in visibleDays)
             LiquidSection(
               header: Text(
                 '${e.key} · ${formatRub(e.value.fold<int>(0, (s, i) => s + i.order.totalKopecks))}',
@@ -141,6 +149,11 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             ),
           if (active.isNotEmpty)
             const Hint('Свайп влево по заказу «В работе»: удалить.'),
+          if (hiddenDays > 0)
+            CupertinoButton(
+              onPressed: () => setState(() => _daysShown += 14),
+              child: Text('Показать ещё (дней: $hiddenDays)'),
+            ),
         ],
       ],
     );

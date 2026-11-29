@@ -23,8 +23,13 @@ String normalizePlate(String input) {
   return upper.split('').map((ch) => lookalikes[ch] ?? ch).join();
 }
 
-/// Обычный российский регистрационный номер легкового автомобиля:
-/// А123ВС77 или А123ВС777.
-bool isValidPlate(String input) => RegExp(
-  r'^[АВЕКМНОРСТУХ]\d{3}[АВЕКМНОРСТУХ]{2}\d{2,3}$',
-).hasMatch(normalizePlate(input));
+/// Обычный российский номер легкового авто: А123ВС77 или А123ВС777.
+/// С [anyFormat] подойдёт любой номер из 3–12 букв, цифр и дефисов
+/// (прицепы, мотоциклы, иностранные номера).
+bool isValidPlate(String input, {bool anyFormat = false}) {
+  final plate = normalizePlate(input);
+  if (anyFormat) return RegExp(r'^[A-ZА-Я0-9\-]{3,12}$').hasMatch(plate);
+  return RegExp(
+    r'^[АВЕКМНОРСТУХ]\d{3}[АВЕКМНОРСТУХ]{2}\d{2,3}$',
+  ).hasMatch(plate);
+}

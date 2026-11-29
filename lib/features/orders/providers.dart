@@ -16,10 +16,11 @@ final ordersListProvider = StreamProvider<List<OrderListItem>>(
   (ref) => ref.watch(ordersRepositoryProvider).watchList(),
 );
 
-final orderProvider = StreamProvider.family<OrderListItem?, String>(
+final orderProvider = StreamProvider.autoDispose.family<OrderListItem?, String>(
   (ref, id) => ref.watch(ordersRepositoryProvider).watchOrder(id),
 );
 
-final orderItemsProvider = StreamProvider.family<List<OrderItem>, String>(
-  (ref, id) => ref.watch(ordersRepositoryProvider).watchItems(id),
-);
+final orderItemsProvider = StreamProvider.autoDispose
+    .family<List<OrderItem>, String>(
+      (ref, id) => ref.watch(ordersRepositoryProvider).watchItems(id),
+    );

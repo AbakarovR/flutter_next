@@ -134,13 +134,14 @@ extension VehicleServiceX on ClientsRepository {
   }
 }
 
-final vehicleServiceProvider = StreamProvider.family<VehicleService, String>(
-  (ref, vehicleId) =>
-      ref.watch(clientsRepositoryProvider).watchService(vehicleId),
-);
+final vehicleServiceProvider = StreamProvider.autoDispose
+    .family<VehicleService, String>(
+      (ref, vehicleId) =>
+          ref.watch(clientsRepositoryProvider).watchService(vehicleId),
+    );
 
-final vehicleHistoryProvider =
-    StreamProvider.family<List<VehicleServiceVisit>, String>(
+final vehicleHistoryProvider = StreamProvider.autoDispose
+    .family<List<VehicleServiceVisit>, String>(
       (ref, vehicleId) =>
           ref.watch(clientsRepositoryProvider).watchHistory(vehicleId),
     );

@@ -97,10 +97,19 @@ class ProductDetailsPage extends ConsumerWidget {
             )) {
               return;
             }
-            await ref
+            final deleted = await ref
                 .read(inventoryRepositoryProvider)
                 .softDeleteProduct(productId);
-            if (context.mounted) Navigator.pop(context);
+            if (!context.mounted) return;
+            if (deleted) {
+              Navigator.pop(context);
+            } else {
+              await notice(
+                context,
+                'Нельзя удалить',
+                'Товар есть в заказе «В работе». Уберите его из заказа.',
+              );
+            }
           }, color: CupertinoColors.systemRed),
         ]),
         const Hint(

@@ -7,6 +7,7 @@ import '../../../core/widgets/form_row.dart';
 import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../client_validation.dart';
+import '../../../core/widgets/plate_mode_switch.dart';
 import '../providers.dart';
 
 /// vehicle == null: новое авто клиента [clientId], иначе изменение.
@@ -29,6 +30,8 @@ class _VehicleFormPageState extends ConsumerState<VehicleFormPage> {
   late final _mileage = TextEditingController(text: _v?.mileage.toString());
   String? _error;
 
+  late bool _anyPlate = _v != null && !isValidPlate(_v!.plate);
+
   @override
   void dispose() {
     for (final c in [_plate, _brand, _model, _year, _vin, _mileage]) {
@@ -39,8 +42,12 @@ class _VehicleFormPageState extends ConsumerState<VehicleFormPage> {
 
   Future<void> _save() async {
     final plate = normalizePlate(_plate.text);
-    if (!isValidPlate(plate)) {
-      setState(() => _error = 'Введите госномер в формате А123ВС77');
+    if (!isValidPlate(plate, anyFormat: _anyPlate)) {
+      setState(
+        () => _error = _anyPlate
+            ? 'Номер: 3–12 букв и цифр'
+            : 'Введите госномер в формате А123ВС77',
+      );
       return;
     }
     final brandError = ClientValidation.validateVehicleName(
@@ -120,17 +127,23 @@ class _VehicleFormPageState extends ConsumerState<VehicleFormPage> {
     children: [
       LiquidSection(
         header: const Text('Госномер'),
-        footer: const Text(
-          'Обязательно. Формат российского номера: А123ВС77 или А123ВС777. Латинские похожие буквы исправятся автоматически.',
+        footer: Text(
+          _anyPlate
+              ? 'Любой номер из букв и цифр.'
+              : 'Формат российского номера: А123ВС77 или А123ВС777. '
+                    'Латинские похожие буквы исправятся автоматически.',
         ),
         children: [
           FormRow(
             label: 'Номер',
             controller: _plate,
-            placeholder: 'А123ВС77',
+            placeholder: _anyPlate ? 'Номер' : 'А123ВС77',
             capitalization: TextCapitalization.characters,
           ),
-          // Превью номера обновляется с каждой буквой.
+          PlateModeSwitch(
+            value: _anyPlate,
+            onChanged: (v) => setState(() => _anyPlate = v),
+          ),
           ListenableBuilder(
             listenable: _plate,
             builder: (_, _) => Padding(

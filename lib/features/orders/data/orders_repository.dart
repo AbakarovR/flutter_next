@@ -277,7 +277,10 @@ class OrdersRepository {
 
       // Снимок закупочной цены: по нему считается прибыль в отчёте.
       await (db.update(db.orderItems)..where((t) => t.id.equals(i.id))).write(
-        OrderItemsCompanion(costKopecks: Value(p.costKopecks)),
+        OrderItemsCompanion(
+          costKopecks: Value(p.costKopecks),
+          updatedAt: Value(DateTime.now()),
+        ),
       );
     }
 
@@ -310,6 +313,9 @@ class OrdersRepository {
   /// Считаем ИТОГ всех движений по этому заказу и гасим его. Так выходит
   /// правильно, даже если заказ уже проводили и возвращали раньше.
   Future<void> reopen(String orderId) => db.transaction(() async {
+    final order = await _getOrder(orderId);
+    if (order.status != OrderStatus.completed) return;
+
     final moves = await (db.select(
       db.stockMovements,
     )..where((m) => m.orderId.equals(orderId) & m.deletedAt.isNull())).get();

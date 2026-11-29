@@ -120,8 +120,17 @@ class ClientDetailsPage extends ConsumerWidget {
             )) {
               return;
             }
-            await repo.softDeleteClient(clientId);
-            if (context.mounted) Navigator.pop(context);
+            final deleted = await repo.softDeleteClient(clientId);
+            if (!context.mounted) return;
+            if (deleted) {
+              Navigator.pop(context);
+            } else {
+              await notice(
+                context,
+                'Нельзя удалить',
+                'У клиента есть заказы «В работе». Проведите или удалите их.',
+              );
+            }
           }, color: CupertinoColors.systemRed),
         ]),
 
@@ -147,9 +156,21 @@ class ClientDetailsPage extends ConsumerWidget {
                     color: CupertinoColors.white,
                   ),
                 ),
-                confirmDismiss: (_) =>
-                    confirm(context, 'Удалить автомобиль?', v.plate),
-                onDismissed: (_) => repo.softDeleteVehicle(v.id),
+                confirmDismiss: (_) async {
+                  if (!await confirm(context, 'Удалить автомобиль?', v.plate)) {
+                    return false;
+                  }
+                  final deleted = await repo.softDeleteVehicle(v.id);
+                  if (!deleted && context.mounted) {
+                    await notice(
+                      context,
+                      'Нельзя удалить',
+                      'У автомобиля есть заказ «В работе». '
+                          'Проведите или удалите его.',
+                    );
+                  }
+                  return false;
+                },
                 child: CupertinoListTile(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,

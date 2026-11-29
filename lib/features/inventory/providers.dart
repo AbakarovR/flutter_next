@@ -12,11 +12,11 @@ final productsProvider = StreamProvider<List<Product>>(
   (ref) => ref.watch(inventoryRepositoryProvider).watchProducts(),
 );
 
-final productProvider = StreamProvider.family<Product?, String>(
+final productProvider = StreamProvider.autoDispose.family<Product?, String>(
   (ref, id) => ref.watch(inventoryRepositoryProvider).watchProduct(id),
 );
 
-final productMovementsProvider =
-    StreamProvider.family<List<StockMovement>, String>(
+final productMovementsProvider = StreamProvider.autoDispose
+    .family<List<StockMovement>, String>(
       (ref, id) => ref.watch(inventoryRepositoryProvider).watchMovements(id),
     );

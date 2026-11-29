@@ -1,5 +1,5 @@
 import 'package:flutter/cupertino.dart';
-
+import 'dart:async';
 import 'glass.dart';
 import 'pill_tabs.dart';
 
@@ -112,6 +112,22 @@ Future<bool> confirm(
     ) ??
     false;
 
+/// Простое уведомление с одной кнопкой.
+Future<void> notice(BuildContext context, String title, String text) =>
+    showCupertinoDialog<void>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
+    );
+
 /// Обычная страница (карточка клиента, товара, заказа): серый фон,
 /// стеклянная панель сверху, прокрутка. Слева «Назад», если есть куда вернуться.
 class AppPage extends StatelessWidget {
@@ -163,7 +179,10 @@ class AppPage extends StatelessWidget {
 }
 
 /// Страница-форма: «Отмена» слева, «Готово» справа, ошибка внизу.
-class FormPage extends StatelessWidget {
+///
+/// Пока [onSave] выполняется, повторные нажатия на «Готово» игнорируются:
+/// иначе двойной тап мог бы дважды записать приход товара, расход и т.п.
+class FormPage extends StatefulWidget {
   const FormPage({
     super.key,
     required this.title,
@@ -173,22 +192,39 @@ class FormPage extends StatelessWidget {
   });
 
   final String title;
-  final VoidCallback onSave;
+  final FutureOr<void> Function() onSave;
   final List<Widget> children;
   final String? error;
 
   @override
+  State<FormPage> createState() => _FormPageState();
+}
+
+class _FormPageState extends State<FormPage> {
+  bool _saving = false;
+
+  Future<void> _handleSave() async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      await widget.onSave();
+    } finally {
+      _saving = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => AppPage(
-    title: title,
+    title: widget.title,
     leading: NavTextButton('Отмена', onTap: () => Navigator.pop(context)),
-    trailing: NavTextButton('Готово', onTap: onSave, primary: true),
+    trailing: NavTextButton('Готово', onTap: _handleSave, primary: true),
     children: [
-      ...children,
-      if (error != null)
+      ...widget.children,
+      if (widget.error != null)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),
           child: Text(
-            error!,
+            widget.error!,
             style: const TextStyle(
               color: CupertinoColors.systemRed,
               fontWeight: FontWeight.w500,

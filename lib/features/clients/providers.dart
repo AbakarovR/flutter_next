@@ -15,12 +15,13 @@ final clientsListProvider = StreamProvider<List<ClientListItem>>(
 );
 
 /// .family = провайдер с параметром. Один клиент по его id.
-final clientProvider = StreamProvider.family<Client?, String>(
+final clientProvider = StreamProvider.autoDispose.family<Client?, String>(
   (ref, id) => ref.watch(clientsRepositoryProvider).watchClient(id),
 );
 
 /// Автомобили конкретного клиента.
-final clientVehiclesProvider = StreamProvider.family<List<Vehicle>, String>(
-  (ref, clientId) =>
-      ref.watch(clientsRepositoryProvider).watchVehicles(clientId),
-);
+final clientVehiclesProvider = StreamProvider.autoDispose
+    .family<List<Vehicle>, String>(
+      (ref, clientId) =>
+          ref.watch(clientsRepositoryProvider).watchVehicles(clientId),
+    );

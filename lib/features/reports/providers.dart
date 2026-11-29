@@ -14,19 +14,25 @@ final reportsRepositoryProvider = Provider<ReportsRepository>(
   ),
 );
 
-final reportLinesProvider = StreamProvider.family<List<OrderLine>, Range>(
-  (ref, r) =>
-      ref.watch(reportsRepositoryProvider).watchOrderLines(r.from, r.to),
-);
+final reportLinesProvider = StreamProvider.autoDispose
+    .family<List<OrderLine>, Range>(
+      (ref, r) =>
+          ref.watch(reportsRepositoryProvider).watchOrderLines(r.from, r.to),
+    );
 
-final reportOrdersProvider = StreamProvider.family<List<OrderListItem>, Range>(
-  (ref, r) => ref.watch(reportsRepositoryProvider).watchOrders(r.from, r.to),
-);
+final reportOrdersProvider = StreamProvider.autoDispose
+    .family<List<OrderListItem>, Range>(
+      (ref, r) =>
+          ref.watch(reportsRepositoryProvider).watchOrders(r.from, r.to),
+    );
 
-final reportSalesProvider = StreamProvider.family<List<Sale>, Range>(
-  (ref, r) => ref.watch(reportsRepositoryProvider).watchSales(r.from, r.to),
-);
+final reportSalesProvider = StreamProvider.autoDispose
+    .family<List<Sale>, Range>(
+      (ref, r) => ref.watch(reportsRepositoryProvider).watchSales(r.from, r.to),
+    );
 
-final reportExpensesProvider = StreamProvider.family<List<Expense>, Range>(
-  (ref, r) => ref.watch(reportsRepositoryProvider).watchExpenses(r.from, r.to),
-);
+final reportExpensesProvider = StreamProvider.autoDispose
+    .family<List<Expense>, Range>(
+      (ref, r) =>
+          ref.watch(reportsRepositoryProvider).watchExpenses(r.from, r.to),
+    );

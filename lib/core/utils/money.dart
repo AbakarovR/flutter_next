@@ -10,10 +10,7 @@ String formatMoney(int kopecks) => _fmt.format(kopecks / 100);
 String formatRub(int kopecks) => '${_plain.format((kopecks / 100).round())} ₽';
 
 /// «1500,50» (ввод) → 150050.
-int parseMoney(String input) {
-  final v = double.tryParse(input.replaceAll(',', '.').replaceAll(' ', ''));
-  return v == null ? 0 : (v * 100).round();
-}
+int parseMoney(String input) => _parseScaled(input, 2);
 
 /// 4500 → «4,5».
 String formatQty(int milli) {
@@ -24,9 +21,21 @@ String formatQty(int milli) {
 }
 
 /// «4,5» → 4500.
-int parseQty(String input) {
-  final v = double.tryParse(input.replaceAll(',', '.').replaceAll(' ', ''));
-  return v == null ? 0 : (v * 1000).round();
+int parseQty(String input) => _parseScaled(input, 3);
+
+int _parseScaled(String input, int scale) {
+  final s = input.replaceAll(' ', '').replaceAll(',', '.');
+  final m = RegExp(r'^(\d{0,9})(?:\.(\d*))?$').firstMatch(s);
+  if (m == null) return 0;
+  final whole = m.group(1) ?? '';
+  var frac = m.group(2) ?? '';
+  if (whole.isEmpty && frac.isEmpty) return 0;
+
+  // Округляем половину вверх по первой отброшенной цифре.
+  final roundUp = frac.length > scale && frac.codeUnitAt(scale) >= 0x35;
+  frac = frac.padRight(scale, '0').substring(0, scale);
+  final value = int.parse('${whole.isEmpty ? '0' : whole}$frac');
+  return roundUp ? value + 1 : value;
 }
 
 /// 150000 → «1500», 150050 → «1500,50». Для подстановки в поле.

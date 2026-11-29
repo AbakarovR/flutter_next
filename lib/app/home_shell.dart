@@ -102,14 +102,19 @@ class _HomeShellState extends State<HomeShell> {
                   data: mq.copyWith(
                     padding: mq.padding.copyWith(bottom: space),
                   ),
-                  // IndexedStack хранит вкладки живыми: переключение быстрое
-                  // и не перезапускает содержимое экранов.
-                  child: IndexedStack(
-                    index: _index,
-                    children: [
-                      for (var i = 0; i < 5; i++)
-                        _tabs[i] ?? const SizedBox.shrink(),
-                    ],
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 820),
+                      // IndexedStack хранит вкладки живыми: переключение
+                      // быстрое и не перезапускает содержимое экранов.
+                      child: IndexedStack(
+                        index: _index,
+                        children: [
+                          for (var i = 0; i < 5; i++)
+                            _tabs[i] ?? const SizedBox.shrink(),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 if (showBar)

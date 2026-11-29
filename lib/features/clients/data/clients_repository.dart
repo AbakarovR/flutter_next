@@ -95,17 +95,30 @@ class ClientsRepository {
     );
   }
 
-  /// Мягкое удаление клиента вместе с его авто (в одной транзакции:
-  /// либо удалилось всё, либо ничего).
-  Future<void> softDeleteClient(String id) {
+  /// Мягкое удаление клиента вместе с его авто. Возвращает false, если у
+  /// клиента есть заказы «В работе»: сначала их нужно провести или удалить.
+  Future<bool> softDeleteClient(String id) {
     final now = DateTime.now();
     return db.transaction(() async {
+      final open =
+          await (db.select(db.orders)
+                ..where(
+                  (o) =>
+                      o.clientId.equals(id) &
+                      o.deletedAt.isNull() &
+                      o.status.equalsValue(OrderStatus.draft),
+                )
+                ..limit(1))
+              .get();
+      if (open.isNotEmpty) return false;
+
       await (db.update(db.vehicles)..where((v) => v.clientId.equals(id))).write(
         VehiclesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
       );
       await (db.update(db.clients)..where((c) => c.id.equals(id))).write(
         ClientsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
       );
+      return true;
     });
   }
 
@@ -170,11 +183,27 @@ class ClientsRepository {
     return rows.any((vehicle) => vehicle.id != exceptVehicleId);
   }
 
-  Future<void> softDeleteVehicle(String id) {
+  /// Возвращает false, если у авто есть заказ «В работе».
+  Future<bool> softDeleteVehicle(String id) {
     final now = DateTime.now();
-    return (db.update(db.vehicles)..where((v) => v.id.equals(id))).write(
-      VehiclesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
-    );
+    return db.transaction(() async {
+      final open =
+          await (db.select(db.orders)
+                ..where(
+                  (o) =>
+                      o.vehicleId.equals(id) &
+                      o.deletedAt.isNull() &
+                      o.status.equalsValue(OrderStatus.draft),
+                )
+                ..limit(1))
+              .get();
+      if (open.isNotEmpty) return false;
+
+      await (db.update(db.vehicles)..where((v) => v.id.equals(id))).write(
+        VehiclesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+      return true;
+    });
   }
 
   /// Пустая строка → null, чтобы в базе не копились «пустые» значения.

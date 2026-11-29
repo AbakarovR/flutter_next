@@ -5234,25 +5234,35 @@ class $$ClientsTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (vehiclesRefs)
-                    await $_getPrefetchedData<Client, $ClientsTable, Vehicle>(
+                    await $_getPrefetchedDataByColumns<
+                      Client,
+                      $ClientsTable,
+                      Vehicle,
+                      $VehiclesTable
+                    >(
                       currentTable: table,
                       referencedTable: $$ClientsTableReferences
                           ._vehiclesRefsTable(db),
                       managerFromTypedResult: (p0) =>
                           $$ClientsTableReferences(db, table, p0).vehiclesRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.clientId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'client_id',
                       typedResults: items,
                     ),
                   if (ordersRefs)
-                    await $_getPrefetchedData<Client, $ClientsTable, Order>(
+                    await $_getPrefetchedDataByColumns<
+                      Client,
+                      $ClientsTable,
+                      Order,
+                      $OrdersTable
+                    >(
                       currentTable: table,
                       referencedTable: $$ClientsTableReferences
                           ._ordersRefsTable(db),
                       managerFromTypedResult: (p0) =>
                           $$ClientsTableReferences(db, table, p0).ordersRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.clientId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'client_id',
                       typedResults: items,
                     ),
                 ];
@@ -5757,14 +5767,19 @@ class $$VehiclesTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (ordersRefs)
-                    await $_getPrefetchedData<Vehicle, $VehiclesTable, Order>(
+                    await $_getPrefetchedDataByColumns<
+                      Vehicle,
+                      $VehiclesTable,
+                      Order,
+                      $OrdersTable
+                    >(
                       currentTable: table,
                       referencedTable: $$VehiclesTableReferences
                           ._ordersRefsTable(db),
                       managerFromTypedResult: (p0) =>
                           $$VehiclesTableReferences(db, table, p0).ordersRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.vehicleId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'vehicle_id',
                       typedResults: items,
                     ),
                 ];
@@ -6343,10 +6358,11 @@ class $$ProductsTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (orderItemsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Product,
                           $ProductsTable,
-                          OrderItem
+                          OrderItem,
+                          $OrderItemsTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProductsTableReferences
@@ -6357,17 +6373,16 @@ class $$ProductsTableTableManager
                                 table,
                                 p0,
                               ).orderItemsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.productId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'product_id',
                           typedResults: items,
                         ),
                       if (stockMovementsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Product,
                           $ProductsTable,
-                          StockMovement
+                          StockMovement,
+                          $StockMovementsTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProductsTableReferences
@@ -6378,17 +6393,16 @@ class $$ProductsTableTableManager
                                 table,
                                 p0,
                               ).stockMovementsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.productId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'product_id',
                           typedResults: items,
                         ),
                       if (salesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Product,
                           $ProductsTable,
-                          Sale
+                          Sale,
+                          $SalesTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProductsTableReferences
@@ -6399,10 +6413,8 @@ class $$ProductsTableTableManager
                                 table,
                                 p0,
                               ).salesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.productId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'product_id',
                           typedResults: items,
                         ),
                     ];
@@ -7083,10 +7095,11 @@ class $$OrdersTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (orderItemsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Order,
                           $OrdersTable,
-                          OrderItem
+                          OrderItem,
+                          $OrderItemsTable
                         >(
                           currentTable: table,
                           referencedTable: $$OrdersTableReferences
@@ -7097,17 +7110,16 @@ class $$OrdersTableTableManager
                                 table,
                                 p0,
                               ).orderItemsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.orderId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'order_id',
                           typedResults: items,
                         ),
                       if (stockMovementsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Order,
                           $OrdersTable,
-                          StockMovement
+                          StockMovement,
+                          $StockMovementsTable
                         >(
                           currentTable: table,
                           referencedTable: $$OrdersTableReferences
@@ -7118,10 +7130,8 @@ class $$OrdersTableTableManager
                                 table,
                                 p0,
                               ).stockMovementsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.orderId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'order_id',
                           typedResults: items,
                         ),
                     ];
