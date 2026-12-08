@@ -149,6 +149,13 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       setState(() => _error = 'Напишите название товара');
       return;
     }
+    if (!isMoneyInputValid(_price.text) ||
+        !isMoneyInputValid(_cost.text, allowEmpty: true) ||
+        !isQtyInputValid(_min.text, allowEmpty: true) ||
+        !isQtyInputValid(_initial.text, allowEmpty: true)) {
+      setState(() => _error = 'Проверьте цену и количества в числовых полях');
+      return;
+    }
     final repo = ref.read(inventoryRepositoryProvider);
     final price = parseMoney(_price.text);
     final cost = parseMoney(_cost.text);
@@ -312,7 +319,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
               keyboardType: decimal,
             ),
             FormRow(
-              label: 'Купили по',
+              label: 'Средняя закупочная',
               controller: _cost,
               placeholder: 'Необязательно',
               keyboardType: decimal,

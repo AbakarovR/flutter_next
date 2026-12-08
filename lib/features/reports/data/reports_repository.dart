@@ -128,7 +128,9 @@ class ReportsRepository {
     final fresh = await (db.select(
       db.products,
     )..where((t) => t.id.equals(p.id))).getSingle();
-    if (qtyMilli <= 0 || fresh.stockMilli < qtyMilli) return false;
+    if (qtyMilli <= 0 || priceKopecks < 0 || fresh.stockMilli < qtyMilli) {
+      return false;
+    }
 
     await db
         .into(db.sales)
@@ -153,28 +155,44 @@ class ReportsRepository {
 
   /// Отменяет продажу: запись помечается удалённой, товар возвращается.
   Future<void> cancelSale(Sale s) => db.transaction(() async {
+    final current =
+        await (db.select(db.sales)
+              ..where((sale) => sale.id.equals(s.id) & sale.deletedAt.isNull()))
+            .getSingleOrNull();
+    if (current == null) return;
+
     final now = DateTime.now();
-    await (db.update(db.sales)..where((t) => t.id.equals(s.id))).write(
-      SalesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
-    );
+    final deleted =
+        await (db.update(db.sales)
+              ..where((sale) => sale.id.equals(s.id) & sale.deletedAt.isNull()))
+            .write(
+              SalesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+            );
+    if (deleted == 0) return;
+
     await inventory.applyMovement(
-      productId: s.productId,
+      productId: current.productId,
       kind: MovementKind.adjustment,
-      deltaMilli: s.qtyMilli,
+      deltaMilli: current.qtyMilli,
       note: 'Отмена продажи',
     );
   });
 
   // ───────────── Расходы ─────────────
 
-  Future<void> addExpense(String title, int amountKopecks) => db
-      .into(db.expenses)
-      .insert(
-        ExpensesCompanion.insert(
-          title: title.trim().isEmpty ? 'Расход' : title.trim(),
-          amountKopecks: amountKopecks,
-        ),
-      );
+  Future<void> addExpense(String title, int amountKopecks) {
+    if (amountKopecks <= 0) {
+      throw ArgumentError('Сумма расхода должна быть больше нуля.');
+    }
+    return db
+        .into(db.expenses)
+        .insert(
+          ExpensesCompanion.insert(
+            title: title.trim().isEmpty ? 'Расход' : title.trim(),
+            amountKopecks: amountKopecks,
+          ),
+        );
+  }
 
   Future<void> deleteExpense(Expense e) {
     final now = DateTime.now();

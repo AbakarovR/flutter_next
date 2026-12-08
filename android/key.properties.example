@@ -1,0 +1,6 @@
+# Скопируйте этот файл в android/key.properties и замените значения.
+# Не добавляйте заполненный key.properties или keystore в Git.
+storePassword=REPLACE_WITH_STORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=upload
+storeFile=../upload-keystore.jks

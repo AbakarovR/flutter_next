@@ -122,7 +122,7 @@ class ProductDetailsPage extends ConsumerWidget {
           children: [
             _row('Продаём по', '${formatMoney(p.priceKopecks)} за ${p.unit}'),
             _row(
-              'Купили по',
+              'Средняя закупочная',
               p.costKopecks == 0
                   ? 'Не указано'
                   : '${formatMoney(p.costKopecks)} за ${p.unit}',
@@ -216,8 +216,19 @@ class ProductDetailsPage extends ConsumerWidget {
       ),
     );
     final actual = parseQty(ctrl.text);
+    final valid = isQtyInputValid(ctrl.text);
     ctrl.dispose();
     if (ok == true) {
+      if (!valid) {
+        if (context.mounted) {
+          await notice(
+            context,
+            'Некорректное количество',
+            'Введите число и повторите пересчёт.',
+          );
+        }
+        return;
+      }
       await ref
           .read(inventoryRepositoryProvider)
           .adjustTo(p.id, actual, note: 'Пересчёт');

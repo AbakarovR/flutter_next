@@ -100,43 +100,53 @@ class OrdersRepository {
     Product p, {
     required int qtyMilli,
     required int priceKopecks,
-  }) => db.transaction(() async {
-    final existing =
-        (await (db.select(db.orderItems)..where(
-                  (i) =>
-                      i.orderId.equals(orderId) &
-                      i.productId.equals(p.id) &
-                      i.deletedAt.isNull(),
-                ))
-                .get())
-            .firstOrNull;
-
-    if (existing != null) {
-      await (db.update(
-        db.orderItems,
-      )..where((i) => i.id.equals(existing.id))).write(
-        OrderItemsCompanion(
-          qtyMilli: Value(existing.qtyMilli + qtyMilli),
-          priceKopecks: Value(priceKopecks),
-          updatedAt: Value(DateTime.now()),
-        ),
+  }) {
+    if (qtyMilli <= 0 || priceKopecks < 0) {
+      throw ArgumentError(
+        'Количество должно быть положительным, цена — неотрицательной.',
       );
-    } else {
-      await db
-          .into(db.orderItems)
-          .insert(
-            OrderItemsCompanion.insert(
-              orderId: orderId,
-              productId: Value(p.id),
-              kind: ItemKind.product,
-              title: p.name, // снимок названия
-              priceKopecks: priceKopecks, // снимок цены
-              qtyMilli: Value(qtyMilli),
-            ),
-          );
     }
-    await _recalc(orderId);
-  });
+    return db.transaction(() async {
+      // Сливаем только строки с той же ценой: иначе новое добавление
+      // незаметно изменяло бы цену уже внесённого количества.
+      final existing =
+          (await (db.select(db.orderItems)..where(
+                    (i) =>
+                        i.orderId.equals(orderId) &
+                        i.productId.equals(p.id) &
+                        i.title.equals(p.name) &
+                        i.priceKopecks.equals(priceKopecks) &
+                        i.deletedAt.isNull(),
+                  ))
+                  .get())
+              .firstOrNull;
+
+      if (existing != null) {
+        await (db.update(
+          db.orderItems,
+        )..where((i) => i.id.equals(existing.id))).write(
+          OrderItemsCompanion(
+            qtyMilli: Value(existing.qtyMilli + qtyMilli),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      } else {
+        await db
+            .into(db.orderItems)
+            .insert(
+              OrderItemsCompanion.insert(
+                orderId: orderId,
+                productId: Value(p.id),
+                kind: ItemKind.product,
+                title: p.name, // снимок названия
+                priceKopecks: priceKopecks, // снимок цены
+                qtyMilli: Value(qtyMilli),
+              ),
+            );
+      }
+      await _recalc(orderId);
+    });
+  }
 
   /// Добавить работу (услугу). Товара на складе у неё нет.
   Future<void> addWorkItem(
@@ -145,6 +155,11 @@ class OrdersRepository {
     required int qtyMilli,
     required int priceKopecks,
   }) => db.transaction(() async {
+    if (title.trim().isEmpty || qtyMilli <= 0 || priceKopecks < 0) {
+      throw ArgumentError(
+        'Работа должна иметь название, положительное количество и неотрицательную цену.',
+      );
+    }
     await db
         .into(db.orderItems)
         .insert(
@@ -165,6 +180,13 @@ class OrdersRepository {
     required int qtyMilli,
     required int priceKopecks,
   }) => db.transaction(() async {
+    if (qtyMilli <= 0 ||
+        priceKopecks < 0 ||
+        (item.kind == ItemKind.work && title.trim().isEmpty)) {
+      throw ArgumentError(
+        'Проверьте название, количество и цену строки заказа.',
+      );
+    }
     await (db.update(db.orderItems)..where((i) => i.id.equals(item.id))).write(
       OrderItemsCompanion(
         title: Value(title.trim()),

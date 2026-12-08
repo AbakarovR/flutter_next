@@ -76,6 +76,12 @@ class InventoryRepository {
     GearboxType? gearbox,
     int initialStockMilli = 0,
   }) {
+    if (priceKopecks < 0 ||
+        costKopecks < 0 ||
+        minStockMilli < 0 ||
+        initialStockMilli < 0) {
+      throw ArgumentError('Цена и остаток не могут быть отрицательными.');
+    }
     return db.transaction(() async {
       final id = newId();
       await db
@@ -117,6 +123,9 @@ class InventoryRepository {
     required int minStockMilli,
     GearboxType? gearbox,
   }) {
+    if (priceKopecks < 0 || costKopecks < 0 || minStockMilli < 0) {
+      throw ArgumentError('Цена и остаток не могут быть отрицательными.');
+    }
     return (db.update(db.products)..where((p) => p.id.equals(id))).write(
       ProductsCompanion(
         name: Value(name.trim()),
@@ -202,6 +211,14 @@ class InventoryRepository {
     String? note,
     String? orderId,
   }) {
+    final validDelta = switch (kind) {
+      MovementKind.receipt => deltaMilli > 0,
+      MovementKind.sale => deltaMilli < 0,
+      MovementKind.adjustment => deltaMilli != 0,
+    };
+    if (!validDelta || (costKopecks != null && costKopecks < 0)) {
+      throw ArgumentError('Количество не соответствует типу движения склада.');
+    }
     // Запись в журнале и новый остаток: либо оба, либо ни одного.
     return db.transaction(() async {
       final p = await _getProduct(productId);
@@ -238,9 +255,9 @@ class InventoryRepository {
       )..where((t) => t.id.equals(productId))).write(
         ProductsCompanion(
           stockMilli: Value(nextStock),
-          // При приходе запоминаем последнюю закупочную цену.
-          costKopecks: costKopecks != null
-              ? Value(costKopecks)
+          // Для отчётов используем средневзвешенную себестоимость остатка.
+          costKopecks: kind == MovementKind.receipt && costKopecks != null
+              ? Value(_weightedAverageCost(p, deltaMilli, costKopecks))
               : const Value.absent(),
           updatedAt: Value(now),
         ),
@@ -250,4 +267,14 @@ class InventoryRepository {
 
   Future<Product> _getProduct(String id) =>
       (db.select(db.products)..where((p) => p.id.equals(id))).getSingle();
+
+  int _weightedAverageCost(Product product, int incomingMilli, int unitCost) {
+    if (product.stockMilli == 0) return unitCost;
+    final total = product.stockMilli + incomingMilli;
+    final numerator =
+        BigInt.from(product.stockMilli) * BigInt.from(product.costKopecks) +
+        BigInt.from(incomingMilli) * BigInt.from(unitCost);
+    return ((numerator + BigInt.from(total ~/ 2)) ~/ BigInt.from(total))
+        .toInt();
+  }
 }

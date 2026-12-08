@@ -12,6 +12,10 @@ String formatRub(int kopecks) => '${_plain.format((kopecks / 100).round())} ₽'
 /// «1500,50» (ввод) → 150050.
 int parseMoney(String input) => _parseScaled(input, 2);
 
+/// Проверяет ввод до сохранения, чтобы ошибочная строка не превращалась в 0.
+bool isMoneyInputValid(String input, {bool allowEmpty = false}) =>
+    _isScaledInputValid(input, allowEmpty: allowEmpty);
+
 /// 4500 → «4,5».
 String formatQty(int milli) {
   final v = milli / 1000;
@@ -22,6 +26,19 @@ String formatQty(int milli) {
 
 /// «4,5» → 4500.
 int parseQty(String input) => _parseScaled(input, 3);
+
+/// Проверяет ввод количества до сохранения или пересчёта остатка.
+bool isQtyInputValid(String input, {bool allowEmpty = false}) =>
+    _isScaledInputValid(input, allowEmpty: allowEmpty);
+
+bool _isScaledInputValid(String input, {required bool allowEmpty}) {
+  final value = input.replaceAll(' ', '').replaceAll(',', '.');
+  if (value.isEmpty) return allowEmpty;
+  final match = RegExp(r'^(\d{0,9})(?:\.(\d*))?$').firstMatch(value);
+  if (match == null) return false;
+  return (match.group(1)?.isNotEmpty ?? false) ||
+      (match.group(2)?.isNotEmpty ?? false);
+}
 
 int _parseScaled(String input, int scale) {
   final s = input.replaceAll(' ', '').replaceAll(',', '.');

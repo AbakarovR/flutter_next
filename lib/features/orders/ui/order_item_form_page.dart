@@ -128,6 +128,10 @@ class _OrderItemFormPageState extends ConsumerState<OrderItemFormPage> {
       setState(() => _error = 'Количество должно быть больше нуля');
       return;
     }
+    if (!isMoneyInputValid(_price.text, allowEmpty: _isWork)) {
+      setState(() => _error = 'Проверьте цену строки заказа');
+      return;
+    }
     // Не даём положить в заказ больше, чем есть на складе.
     final free = _available();
     if (free != null && qty > free) {

@@ -108,6 +108,7 @@ class AppDatabase extends _$AppDatabase {
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await _ensureIndexes();
+      await _ensureIntegrityTriggers();
       await customStatement('''
         CREATE TABLE IF NOT EXISTS sync_clock (
           id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -236,12 +237,57 @@ class AppDatabase extends _$AppDatabase {
           'ON stock_movements (order_id)',
       'CREATE INDEX IF NOT EXISTS vehicles_client_idx '
           'ON vehicles (client_id)',
+      'CREATE INDEX IF NOT EXISTS vehicles_active_plate_idx '
+          'ON vehicles (plate) WHERE deleted_at IS NULL',
       'CREATE INDEX IF NOT EXISTS sales_created_idx ON sales (created_at)',
       'CREATE INDEX IF NOT EXISTS expenses_created_idx '
           'ON expenses (created_at)',
     ];
     for (final sql in statements) {
       await customStatement(sql);
+    }
+  }
+
+  /// SQLite не получает ограничения из UI-валидации. Эти триггеры защищают
+  /// остатки, цены и суммы также при восстановлении резервной копии и новых
+  /// путях записи, которые появятся позже.
+  Future<void> _ensureIntegrityTriggers() async {
+    const checks = <String, String>{
+      'clients': "length(trim(NEW.name)) > 0",
+      'vehicles': 'NEW.mileage >= 0 AND length(trim(NEW.plate)) > 0',
+      'products':
+          'NEW.price_kopecks >= 0 AND NEW.cost_kopecks >= 0 AND '
+          'NEW.stock_milli >= 0 AND NEW.min_stock_milli >= 0',
+      'orders': 'NEW.mileage >= 0 AND NEW.total_kopecks >= 0',
+      'order_items':
+          'NEW.qty_milli > 0 AND NEW.price_kopecks >= 0 AND '
+          'NEW.cost_kopecks >= 0 AND '
+          "((NEW.kind = 'work' AND NEW.product_id IS NULL) OR "
+          "(NEW.kind = 'product' AND NEW.product_id IS NOT NULL))",
+      'stock_movements':
+          'NEW.delta_milli != 0 AND '
+          "((NEW.kind = 'receipt' AND NEW.delta_milli > 0) OR "
+          "(NEW.kind = 'sale' AND NEW.delta_milli < 0) OR "
+          "(NEW.kind = 'adjustment')) AND "
+          '(NEW.cost_kopecks IS NULL OR NEW.cost_kopecks >= 0)',
+      'sales':
+          'NEW.qty_milli > 0 AND NEW.price_kopecks >= 0 AND '
+          'NEW.cost_kopecks >= 0',
+      'expenses': 'NEW.amount_kopecks > 0',
+    };
+
+    for (final entry in checks.entries) {
+      for (final event in ['INSERT', 'UPDATE']) {
+        final suffix = event.toLowerCase();
+        await customStatement('''
+          CREATE TRIGGER IF NOT EXISTS "${entry.key}_integrity_$suffix"
+          BEFORE $event ON "${entry.key}"
+          WHEN NOT COALESCE((${entry.value}), 0)
+          BEGIN
+            SELECT RAISE(ABORT, 'Invalid ${entry.key} data');
+          END
+        ''');
+      }
     }
   }
 }

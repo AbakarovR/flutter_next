@@ -42,6 +42,10 @@ class _StockReceiptPageState extends ConsumerState<StockReceiptPage>
       setState(() => _error = 'Укажите, сколько привезли (больше нуля)');
       return;
     }
+    if (!isMoneyInputValid(_cost.text, allowEmpty: true)) {
+      setState(() => _error = 'Проверьте закупочную цену');
+      return;
+    }
     final cost = parseMoney(_cost.text);
     await ref
         .read(inventoryRepositoryProvider)

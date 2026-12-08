@@ -98,6 +98,14 @@ class _WorksFormPageState extends ConsumerState<WorksFormPage> {
   }
 
   Future<void> _save() async {
+    if (_rows.any(
+      (row) =>
+          row.title.text.trim().isNotEmpty &&
+          !isMoneyInputValid(row.price.text, allowEmpty: true),
+    )) {
+      setState(() => _error = 'Проверьте цены выбранных работ');
+      return;
+    }
     final works = [
       for (final r in _rows)
         if (r.title.text.trim().isNotEmpty)

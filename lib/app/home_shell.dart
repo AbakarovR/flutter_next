@@ -48,6 +48,7 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   final _observers = List.generate(5, (_) => _DepthObserver());
   final _tabs = List<Widget?>.filled(5, null);
+  final _navKeys = List.generate(5, (_) => GlobalKey<NavigatorState>());
 
   @override
   void dispose() {
@@ -64,6 +65,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _tab(int i) => _tabs[i] ??= CupertinoTabView(
+    navigatorKey: _navKeys[i],
     navigatorObservers: [_observers[i]],
     builder: (_) => _page(i),
   );
@@ -98,21 +100,26 @@ class _HomeShellState extends State<HomeShell> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                MediaQuery(
-                  data: mq.copyWith(
-                    padding: mq.padding.copyWith(bottom: space),
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 820),
-                      // IndexedStack хранит вкладки живыми: переключение
-                      // быстрое и не перезапускает содержимое экранов.
-                      child: IndexedStack(
-                        index: _index,
-                        children: [
-                          for (var i = 0; i < 5; i++)
-                            _tabs[i] ?? const SizedBox.shrink(),
-                        ],
+                NavigatorPopHandler(
+                  enabled: depth > 1,
+                  onPopWithResult: (result) =>
+                      _navKeys[_index].currentState?.maybePop(),
+                  child: MediaQuery(
+                    data: mq.copyWith(
+                      padding: mq.padding.copyWith(bottom: space),
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 820),
+                        // IndexedStack хранит вкладки живыми: переключение
+                        // быстрое и не перезапускает содержимое экранов.
+                        child: IndexedStack(
+                          index: _index,
+                          children: [
+                            for (var i = 0; i < 5; i++)
+                              _tabs[i] ?? const SizedBox.shrink(),
+                          ],
+                        ),
                       ),
                     ),
                   ),

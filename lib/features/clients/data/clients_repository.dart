@@ -177,10 +177,16 @@ class ClientsRepository {
     String? exceptVehicleId,
   }) async {
     final normalized = normalizePlate(plate);
-    final rows = await (db.select(
-      db.vehicles,
-    )..where((v) => v.plate.equals(normalized) & v.deletedAt.isNull())).get();
-    return rows.any((vehicle) => vehicle.id != exceptVehicleId);
+    final query = db.select(db.vehicles)
+      ..where(
+        (v) =>
+            v.plate.equals(normalized) &
+            v.deletedAt.isNull() &
+            (exceptVehicleId == null
+                ? const Constant(true)
+                : v.id.isNotValue(exceptVehicleId)),
+      );
+    return (await (query..limit(1)).get()).isNotEmpty;
   }
 
   /// Возвращает false, если у авто есть заказ «В работе».

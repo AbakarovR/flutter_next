@@ -489,6 +489,12 @@ class _EnginePageState extends ConsumerState<EnginePage> {
         return;
       }
     }
+    if (_filters.any(
+      (filter) => !isMoneyInputValid(filter.price.text, allowEmpty: true),
+    )) {
+      setState(() => _error = 'Проверьте цену работы по замене фильтра');
+      return;
+    }
 
     // Общая проверка склада: сколько всего хотим взять по каждому товару.
     final uses = <String, int>{};
