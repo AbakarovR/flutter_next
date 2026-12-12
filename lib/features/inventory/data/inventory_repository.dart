@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-
+import '../../../core/utils/user_error.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
 
@@ -25,7 +25,7 @@ class StockShortage {
       'есть ${formatQty(availableMilli)}';
 }
 
-class InsufficientStockException implements Exception {
+class InsufficientStockException implements UserFacingException {
   const InsufficientStockException(this.shortages);
 
   final List<StockShortage> shortages;

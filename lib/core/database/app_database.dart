@@ -37,11 +37,17 @@ class AppDatabase extends _$AppDatabase {
   /// 4 → 5: отдельная дата проведения заказа.
   /// 5 → 6: очистить дату проведения у возвращённых в работу заказов.
   /// 6 → 7: уточнить категории складских товаров.
+  /// 7 → 8: индексы и триггеры целостности создаются миграцией,
+  /// а не при каждом запуске приложения.
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await m.createAll();
+      await _rebuildStaticSchema();
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         await m.createTable(stockMovements);
@@ -104,11 +110,12 @@ class AppDatabase extends _$AppDatabase {
           }
         }
       }
+      if (from < 8) {
+        await _rebuildStaticSchema();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
-      await _ensureIndexes();
-      await _ensureIntegrityTriggers();
       await customStatement('''
         CREATE TABLE IF NOT EXISTS sync_clock (
           id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -219,9 +226,16 @@ class AppDatabase extends _$AppDatabase {
         }
       });
 
-  /// Индексы для частых фильтров и соединений. IF NOT EXISTS делает вызов
-  /// безопасным и дешёвым при каждом запуске, миграция версии не нужна.
-  Future<void> _ensureIndexes() async {
+  /// Индексы и триггеры целостности. Вызывается при создании базы и из
+  /// миграции. Меняя правило проверки, поднимите schemaVersion и добавьте
+  /// вызов в onUpgrade: старые триггеры при этом пересоздаются.
+  Future<void> _rebuildStaticSchema() async {
+    await _createIndexes();
+    await _rebuildIntegrityTriggers();
+  }
+
+  /// Индексы для частых фильтров и соединений.
+  Future<void> _createIndexes() async {
     const statements = [
       'CREATE INDEX IF NOT EXISTS orders_status_completed_idx '
           'ON orders (status, completed_at)',
@@ -250,8 +264,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// SQLite не получает ограничения из UI-валидации. Эти триггеры защищают
   /// остатки, цены и суммы также при восстановлении резервной копии и новых
-  /// путях записи, которые появятся позже.
-  Future<void> _ensureIntegrityTriggers() async {
+  /// путях записи. Старый триггер удаляется, иначе изменённое правило
+  /// никогда не заменило бы прежнее.
+  Future<void> _rebuildIntegrityTriggers() async {
     const checks = <String, String>{
       'clients': "length(trim(NEW.name)) > 0",
       'vehicles': 'NEW.mileage >= 0 AND length(trim(NEW.plate)) > 0',
@@ -278,9 +293,10 @@ class AppDatabase extends _$AppDatabase {
 
     for (final entry in checks.entries) {
       for (final event in ['INSERT', 'UPDATE']) {
-        final suffix = event.toLowerCase();
+        final name = '${entry.key}_integrity_${event.toLowerCase()}';
+        await customStatement('DROP TRIGGER IF EXISTS "$name"');
         await customStatement('''
-          CREATE TRIGGER IF NOT EXISTS "${entry.key}_integrity_$suffix"
+          CREATE TRIGGER "$name"
           BEFORE $event ON "${entry.key}"
           WHEN NOT COALESCE((${entry.value}), 0)
           BEGIN
@@ -291,3 +307,4 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 }
+

@@ -23,9 +23,12 @@ class OrdersPage extends ConsumerStatefulWidget {
 }
 
 class _OrdersPageState extends ConsumerState<OrdersPage> {
+  static const _pageSize = 100;
+
   String _query = '';
   int _tab = 0; // 0 все, 1 в работе, 2 проведены (порядок как у OrderStatus)
-  int _daysShown = 14; // сколько дней проведённых заказов показываем
+  int _completedLimit = _pageSize; // сколько проведённых заказов загружено
+  List<OrderListItem>? _lastRecent; // чтобы список не мигал при «Показать ещё»
 
   bool _isDraft(OrderListItem i) => i.order.status == OrderStatus.draft;
 
@@ -45,21 +48,29 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(ordersListProvider).value;
-    if (all == null) {
+    final searching = _query.trim().isNotEmpty;
+
+    // Сводка и обычный список: «В работе» и последние проведённые.
+    final recent =
+        ref.watch(ordersRecentProvider(_completedLimit)).value ?? _lastRecent;
+    _lastRecent = recent;
+    if (recent == null) {
       return const LargeTitlePage(title: 'Заказы', children: [Loading()]);
     }
 
-    // Сводка считается по всем заказам, поэтому не прыгает при поиске.
+    // Поиск ходит по всей истории. Пока она грузится, ищем среди последних.
+    final history = searching ? ref.watch(ordersSearchProvider).value : null;
+
+    // Сводка считается по последним заказам, поэтому не прыгает при поиске.
     final now = DateTime.now();
-    final draftCount = all.where(_isDraft).length;
-    final today = all
+    final draftCount = recent.where(_isDraft).length;
+    final today = recent
         .where((i) => !_isDraft(i) && isSameDay(i.order.completionDate, now))
         .toList();
     final revenue = today.fold<int>(0, (s, i) => s + i.order.totalKopecks);
 
     // Раскладываем: сверху «В работе», ниже проведённые по дням.
-    final items = all.where(_match).toList();
+    final items = (history ?? recent).where(_match).toList();
     final active = items.where(_isDraft).toList();
     final done = items.where((i) => !_isDraft(i)).toList()
       ..sort(
@@ -70,18 +81,16 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
       byDay.putIfAbsent(dayTitle(i.order.completionDate), () => []).add(i);
     }
 
-    // При поиске показываем все совпадения, без поиска только последние дни.
-    final dayEntries = byDay.entries.toList();
-    final visibleDays = _query.trim().isNotEmpty
-        ? dayEntries
-        : dayEntries.take(_daysShown).toList();
-    final hiddenDays = dayEntries.length - visibleDays.length;
+    // Если загружено ровно столько, сколько просили, старые заказы ещё есть.
+    final hasMore =
+        !searching &&
+        recent.where((i) => !_isDraft(i)).length >= _completedLimit;
 
     return LargeTitlePage(
       title: 'Заказы',
       onAdd: _add,
       children: [
-        if (all.isEmpty)
+        if (recent.isEmpty)
           EmptyState(
             icon: CupertinoIcons.doc_text,
             text: 'Заказов пока нет',
@@ -140,7 +149,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
               header: const Text('В работе'),
               children: [for (final i in active) _tile(i)],
             ),
-          for (final e in visibleDays)
+          for (final e in byDay.entries)
             LiquidSection(
               header: Text(
                 '${e.key} · ${formatRub(e.value.fold<int>(0, (s, i) => s + i.order.totalKopecks))}',
@@ -149,10 +158,10 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             ),
           if (active.isNotEmpty)
             const Hint('Свайп влево по заказу «В работе»: удалить.'),
-          if (hiddenDays > 0)
+          if (hasMore)
             CupertinoButton(
-              onPressed: () => setState(() => _daysShown += 14),
-              child: Text('Показать ещё (дней: $hiddenDays)'),
+              onPressed: () => setState(() => _completedLimit += _pageSize),
+              child: const Text('Показать ещё'),
             ),
         ],
       ],

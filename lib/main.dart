@@ -1,14 +1,27 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
+import 'core/utils/error_log.dart';
 import 'features/backup/data/auto_backup.dart';
 import 'features/backup/providers.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Ошибки отрисовки и ошибки в асинхронном коде попадают в журнал,
+  // а не пропадают молча.
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    unawaited(ErrorLog.write(details.exception, details.stack));
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    unawaited(ErrorLog.write(error, stack));
+    return true; // обработано, приложение не завершается
+  };
 
   // Контейнер создаём вручную, чтобы запустить автокопию вне экранов.
   final container = ProviderContainer();

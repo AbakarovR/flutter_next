@@ -32,7 +32,14 @@ flutter build windows --release
 if ($LASTEXITCODE -ne 0) { throw 'flutter build failed' }
 
 # 4. Build the installer.
-& $iscc "/DMyAppVersion=$version" installer\oilpro.iss
+$isccArgs = @("/DMyAppVersion=$version")
+if ($env:OILPRO_PFX -and $env:OILPRO_PFX_PASSWORD) {
+    $isccArgs += "/DSignEnabled=1"
+    $isccArgs += "/Soilsign=signtool.exe sign /f `"$($env:OILPRO_PFX)`" /p `"$($env:OILPRO_PFX_PASSWORD)`" /fd sha256 /tr http://timestamp.digicert.com /td sha256 `$f"
+} else {
+    Write-Host 'Подпись не настроена: установщик будет без подписи.'
+}
+& $iscc @isccArgs installer\oilpro.iss
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compile failed' }
 
 Write-Host ""

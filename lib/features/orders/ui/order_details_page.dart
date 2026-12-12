@@ -1,13 +1,12 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import '../../../core/widgets/safe_action.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/widgets/plate_badge.dart';
 import '../../../core/widgets/ui_kit.dart';
-import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/providers.dart';
 import '../data/orders_repository.dart';
 import '../order_ext.dart';
@@ -159,7 +158,12 @@ class OrderDetailsPage extends ConsumerWidget {
                 )) {
                   return;
                 }
-                await repo.reopen(orderId);
+                if (!context.mounted) return;
+                await runSafely(
+                  context,
+                  () => repo.reopen(orderId),
+                  title: 'Не удалось вернуть в работу',
+                );
               },
             ),
           ]),
@@ -302,7 +306,7 @@ class OrderDetailsPage extends ConsumerWidget {
         padding: const EdgeInsets.only(right: 20),
         child: const Icon(CupertinoIcons.delete, color: CupertinoColors.white),
       ),
-      onDismissed: (_) => repo.removeItem(i),
+      onDismissed: (_) => runSafely(context, () => repo.removeItem(i)),
       child: tile,
     );
   }
@@ -323,13 +327,11 @@ class OrderDetailsPage extends ConsumerWidget {
       destructive: false,
     );
     if (!ok || !context.mounted) return;
-    try {
-      await repo.complete(orderId);
-    } on InsufficientStockException catch (error) {
-      if (context.mounted) {
-        await _showStockShortage(context, error.shortages.join('\n'));
-      }
-    }
+    await runSafely(
+      context,
+      () => repo.complete(orderId),
+      title: 'Не удалось провести заказ',
+    );
   }
 
   Future<void> _showStockShortage(BuildContext context, String details) async {
@@ -421,6 +423,22 @@ class OrderDetailsPage extends ConsumerWidget {
     );
     final km = int.tryParse(ctrl.text.trim());
     ctrl.dispose();
-    if (ok == true && km != null) await repo.setMileage(o.id, km);
+    if (ok != true) return;
+    if (km == null || km < 0 || km > 10000000) {
+      if (context.mounted) {
+        await notice(
+          context,
+          'Неверный пробег',
+          'Введите целое число от 0 до 10 000 000.',
+        );
+      }
+      return;
+    }
+    try {
+      if (!context.mounted) return;
+      await runSafely(context, () => repo.setMileage(o.id, km));
+    } on OrderNotEditableException catch (e) {
+      if (context.mounted) await notice(context, 'Нельзя изменить', '$e');
+    }
   }
 }

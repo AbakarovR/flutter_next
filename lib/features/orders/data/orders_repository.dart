@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-
+import '../../../core/utils/user_error.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
 import '../../inventory/data/inventory_repository.dart';
@@ -11,6 +11,14 @@ class OrderListItem {
   final Order order;
   final Client client;
   final Vehicle vehicle;
+}
+
+/// Попытка изменить заказ, который уже проведён или удалён.
+class OrderNotEditableException implements UserFacingException {
+  const OrderNotEditableException();
+
+  @override
+  String toString() => 'Заказ проведён: сначала верните его в работу.';
 }
 
 class OrdersRepository {
@@ -42,6 +50,29 @@ class OrdersRepository {
           .map(_toItem)
           .watch();
 
+  /// Все заказы «В работе» и [completedLimit] последних проведённых.
+  /// Остальная история в обычном списке не нужна: её находит поиск.
+  Stream<List<OrderListItem>> watchRecent({required int completedLimit}) {
+    final recentCompleted = db.selectOnly(db.orders)
+      ..addColumns([db.orders.id])
+      ..where(
+        db.orders.deletedAt.isNull() &
+            db.orders.status.equalsValue(OrderStatus.completed),
+      )
+      ..orderBy([OrderingTerm.desc(db.orders.completedAt)])
+      ..limit(completedLimit);
+
+    return (_base()
+          ..where(
+            db.orders.deletedAt.isNull() &
+                (db.orders.status.equalsValue(OrderStatus.draft) |
+                    db.orders.id.isInQuery(recentCompleted)),
+          )
+          ..orderBy([OrderingTerm.desc(db.orders.createdAt)]))
+        .map(_toItem)
+        .watch();
+  }        
+
   Stream<OrderListItem?> watchOrder(String id) =>
       (_base()..where(db.orders.id.equals(id) & db.orders.deletedAt.isNull()))
           .map(_toItem)
@@ -59,6 +90,18 @@ class OrdersRepository {
 
   Future<Order> _getOrder(String id) =>
       (db.select(db.orders)..where((o) => o.id.equals(id))).getSingle();
+
+  /// Менять состав и пробег можно только у живого заказа «В работе».
+  /// Защита на уровне данных: интерфейс и синхронизация не обойдут её.
+  Future<void> _requireDraft(String orderId) async {
+    final order =
+        await (db.select(db.orders)
+              ..where((o) => o.id.equals(orderId) & o.deletedAt.isNull()))
+            .getSingleOrNull();
+    if (order == null || order.status != OrderStatus.draft) {
+      throw const OrderNotEditableException();
+    }
+  }
 
   // ───────────── Создание и состав ─────────────
 
@@ -107,6 +150,7 @@ class OrdersRepository {
       );
     }
     return db.transaction(() async {
+      await _requireDraft(orderId);
       // Сливаем только строки с той же ценой: иначе новое добавление
       // незаметно изменяло бы цену уже внесённого количества.
       final existing =
@@ -155,6 +199,7 @@ class OrdersRepository {
     required int qtyMilli,
     required int priceKopecks,
   }) => db.transaction(() async {
+    await _requireDraft(orderId);
     if (title.trim().isEmpty || qtyMilli <= 0 || priceKopecks < 0) {
       throw ArgumentError(
         'Работа должна иметь название, положительное количество и неотрицательную цену.',
@@ -180,6 +225,7 @@ class OrdersRepository {
     required int qtyMilli,
     required int priceKopecks,
   }) => db.transaction(() async {
+    await _requireDraft(item.orderId);
     if (qtyMilli <= 0 ||
         priceKopecks < 0 ||
         (item.kind == ItemKind.work && title.trim().isEmpty)) {
@@ -199,6 +245,7 @@ class OrdersRepository {
   });
 
   Future<void> removeItem(OrderItem item) => db.transaction(() async {
+    await _requireDraft(item.orderId);
     final now = DateTime.now();
     await (db.update(db.orderItems)..where((i) => i.id.equals(item.id))).write(
       OrderItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
@@ -206,10 +253,17 @@ class OrdersRepository {
     await _recalc(item.orderId);
   });
 
-  Future<void> setMileage(String orderId, int km) =>
-      (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
+  Future<void> setMileage(String orderId, int km) {
+    if (km < 0 || km > 10000000) {
+      throw ArgumentError('Пробег должен быть от 0 до 10 000 000 км.');
+    }
+    return db.transaction(() async {
+      await _requireDraft(orderId);
+      await (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
         OrdersCompanion(mileage: Value(km), updatedAt: Value(DateTime.now())),
       );
+    });
+  }
 
   /// Удалять можно только заказ «В работе»: проведённый сначала возвращаем.
   Future<void> softDeleteOrder(String id) => db.transaction(() async {

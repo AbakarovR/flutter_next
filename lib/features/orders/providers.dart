@@ -12,7 +12,16 @@ final ordersRepositoryProvider = Provider<OrdersRepository>(
   ),
 );
 
-final ordersListProvider = StreamProvider<List<OrderListItem>>(
+/// Заказы «В работе» и последние проведённые. Размер порции задаёт экран.
+final ordersRecentProvider = StreamProvider.autoDispose
+    .family<List<OrderListItem>, int>(
+      (ref, completedLimit) => ref
+          .watch(ordersRepositoryProvider)
+          .watchRecent(completedLimit: completedLimit),
+    );
+
+/// Вся история. Подписка живёт, только пока в поиске есть запрос.
+final ordersSearchProvider = StreamProvider.autoDispose<List<OrderListItem>>(
   (ref) => ref.watch(ordersRepositoryProvider).watchList(),
 );
 

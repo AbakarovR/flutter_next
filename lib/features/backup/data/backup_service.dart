@@ -1,8 +1,9 @@
 import 'dart:convert';
-
+import 'backup_storage.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/utils/user_error.dart';
 
-class BackupFormatException implements Exception {
+class BackupFormatException implements UserFacingException {
   const BackupFormatException(this.message);
 
   final String message;
@@ -25,14 +26,18 @@ class BackupSummary {
   final int orders;
 }
 
-/// Создаёт и восстанавливает полные JSON-копии локальной базы.
+/// Куда сохранить снимок перед восстановлением. В тестах подменяется.
+typedef SnapshotSink = Future<void> Function(String json);
+
 class BackupService {
-  BackupService(this.db);
+  BackupService(this.db, {SnapshotSink? snapshotSink})
+    : _snapshotSink = snapshotSink ?? BackupStorage.saveSnapshot;
 
   static const _format = 'oilpro-backup';
   static const _version = 1;
 
   final AppDatabase db;
+  final SnapshotSink _snapshotSink;
 
   /// Снимок данных до последнего восстановления. Живёт, пока открыто приложение.
   String? _previousSnapshot;
@@ -102,6 +107,8 @@ class BackupService {
   Future<void> restoreBackup(String contents) async {
     final rows = _decode(contents);
     final snapshot = await createBackup();
+    // Страховка на диске: восстановление можно откатить и после перезапуска.
+    await _snapshotSink(snapshot);
     await db.transaction(() async {
       await db.delete(db.orderItems).go();
       await db.delete(db.stockMovements).go();
