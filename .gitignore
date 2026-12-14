@@ -50,3 +50,7 @@ app.*.map.json
 /android/key.properties
 /android/**/*.jks
 /android/**/*.keystore
+
+# Готовые сборки (раздаются через GitHub Releases)
+/dist/
+/OilPro-*-windows.zip
