@@ -66,6 +66,25 @@ class BackupStorage {
     await prune('pre-restore-', keepPreRestore);
   }
 
+  static const _lastExportFile = 'last_export.txt';
+
+  /// Запоминает, когда пользователь последний раз сохранил копию наружу.
+  static Future<void> markExported() async {
+    final dir = await directory();
+    if (dir == null) return;
+    await File(
+      '${dir.path}${Platform.pathSeparator}$_lastExportFile',
+    ).writeAsString(DateTime.now().toIso8601String(), flush: true);
+  }
+
+  static Future<DateTime?> lastExport() async {
+    final dir = await directory();
+    if (dir == null) return null;
+    final file = File('${dir.path}${Platform.pathSeparator}$_lastExportFile');
+    if (!await file.exists()) return null;
+    return DateTime.tryParse((await file.readAsString()).trim());
+  }
+
   /// Переносит копии старой версии из Документов/OilPro/backups.
   static Future<void> migrateLegacy() async {
     if (kIsWeb) return;

@@ -1,4 +1,4 @@
-package com.example.flutter_next
+package com.oilpro.app
 
 import io.flutter.embedding.android.FlutterActivity
 

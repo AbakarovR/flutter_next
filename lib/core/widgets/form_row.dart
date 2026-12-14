@@ -28,7 +28,10 @@ class FormRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
         children: [
-          SizedBox(width: 110, child: Text(label)),
+          SizedBox(
+            width: 110,
+            child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+          ),
           Expanded(
             child: CupertinoTextField(
               controller: controller,

@@ -4,6 +4,8 @@ import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../order_ext.dart';
+import '../../../core/utils/stable_id.dart';
+import '../../../core/utils/app_clock.dart';
 
 /// Заказ вместе с клиентом и автомобилем: так экраны получают всё одним запросом.
 class OrderListItem {
@@ -71,7 +73,7 @@ class OrdersRepository {
           ..orderBy([OrderingTerm.desc(db.orders.createdAt)]))
         .map(_toItem)
         .watch();
-  }        
+  }
 
   Stream<OrderListItem?> watchOrder(String id) =>
       (_base()..where(db.orders.id.equals(id) & db.orders.deletedAt.isNull()))
@@ -101,6 +103,24 @@ class OrdersRepository {
     if (order == null || order.status != OrderStatus.draft) {
       throw const OrderNotEditableException();
     }
+  }
+
+  /// «Номер круга»: сколько раз этот заказ уже возвращали в работу по этому
+  /// товару. Возврат всегда пишется движением «корректировка» с id заказа,
+  /// других таких движений нет. Удалённые записи тоже считаются, чтобы id
+  /// никогда не повторялся.
+  Future<int> _reopenRound(String orderId, String productId) async {
+    final count = db.stockMovements.id.count();
+    final row =
+        await (db.selectOnly(db.stockMovements)
+              ..addColumns([count])
+              ..where(
+                db.stockMovements.orderId.equals(orderId) &
+                    db.stockMovements.productId.equals(productId) &
+                    db.stockMovements.kind.equalsValue(MovementKind.adjustment),
+              ))
+            .getSingle();
+    return row.read(count) ?? 0;
   }
 
   // ───────────── Создание и состав ─────────────
@@ -268,9 +288,12 @@ class OrdersRepository {
   /// Удалять можно только заказ «В работе»: проведённый сначала возвращаем.
   Future<void> softDeleteOrder(String id) => db.transaction(() async {
     if ((await _getOrder(id)).status != OrderStatus.draft) return;
-    final now = DateTime.now();
+    final now = AppClock.now();
     await (db.update(db.orderItems)..where((i) => i.orderId.equals(id))).write(
       OrderItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+    );
+    await (db.update(db.payments)..where((p) => p.orderId.equals(id))).write(
+      PaymentsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
     );
     await (db.update(db.orders)..where((o) => o.id.equals(id))).write(
       OrdersCompanion(deletedAt: Value(now), updatedAt: Value(now)),
@@ -338,24 +361,30 @@ class OrdersRepository {
       throw InsufficientStockException(shortages);
     }
 
+    // Одно движение на товар за этот круг проведения. Id детерминирован:
+    // если тот же заказ проведут на другом устройстве, получится то же
+    // движение, и товар не спишется дважды.
+    for (final entry in requiredByProduct.entries) {
+      final round = await _reopenRound(orderId, entry.key);
+      await inventory.applyMovement(
+        id: stableId('sale:$orderId:${entry.key}:$round'),
+        productId: entry.key,
+        kind: MovementKind.sale,
+        deltaMilli: -entry.value, // минус = уходит со склада
+        note: 'Заказ-наряд',
+        orderId: orderId,
+      );
+    }
+
+    // Снимок закупочной цены: по нему считается прибыль в отчёте.
     for (final i in items.where((i) => i.productId != null)) {
       final p = await (db.select(
         db.products,
       )..where((t) => t.id.equals(i.productId!))).getSingle();
-
-      await inventory.applyMovement(
-        productId: i.productId!,
-        kind: MovementKind.sale,
-        deltaMilli: -i.qtyMilli, // минус = уходит со склада
-        note: 'Заказ-наряд',
-        orderId: orderId,
-      );
-
-      // Снимок закупочной цены: по нему считается прибыль в отчёте.
       await (db.update(db.orderItems)..where((t) => t.id.equals(i.id))).write(
         OrderItemsCompanion(
           costKopecks: Value(p.costKopecks),
-          updatedAt: Value(DateTime.now()),
+          updatedAt: Value(AppClock.now()),
         ),
       );
     }
@@ -401,7 +430,9 @@ class OrdersRepository {
       net[m.productId] = (net[m.productId] ?? 0) + m.deltaMilli;
     }
     for (final e in net.entries.where((e) => e.value != 0)) {
+      final round = await _reopenRound(orderId, e.key);
       await inventory.applyMovement(
+        id: stableId('reopen:$orderId:${e.key}:$round'),
         productId: e.key,
         kind: MovementKind.adjustment,
         deltaMilli: -e.value,

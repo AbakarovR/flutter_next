@@ -1,14 +1,17 @@
 import 'dart:convert';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/widgets/ui_kit.dart';
+import '../data/backup_crypto.dart';
 import '../data/backup_service.dart';
+import '../data/backup_storage.dart';
 import '../providers.dart';
+import 'password_dialog.dart';
 
 class BackupPage extends ConsumerStatefulWidget {
   const BackupPage({super.key});
@@ -21,6 +24,26 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   bool _busy = false;
   String? _message;
   bool _messageIsError = false;
+  DateTime? _lastExport;
+  String? _autoDir;
+  bool _infoLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInfo();
+  }
+
+  Future<void> _loadInfo() async {
+    final last = await BackupStorage.lastExport();
+    final dir = await BackupStorage.directory();
+    if (!mounted) return;
+    setState(() {
+      _lastExport = last;
+      _autoDir = dir?.path;
+      _infoLoaded = true;
+    });
+  }
 
   void _showMessage(String message, {bool error = false}) {
     if (!mounted) return;
@@ -30,22 +53,34 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     });
   }
 
-  Future<void> _export(BuildContext actionContext) async {
+  Future<void> _export(
+    BuildContext actionContext, {
+    required bool encrypted,
+  }) async {
     final box = actionContext.findRenderObject() as RenderBox?;
     final sharePositionOrigin = box == null
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
+
+    String? password;
+    if (encrypted) {
+      password = await askPassword(context, confirmNew: true);
+      if (password == null || !mounted) return;
+    }
+
     setState(() => _busy = true);
     try {
-      final json = await ref.read(backupServiceProvider).createBackup();
+      var data = await ref.read(backupServiceProvider).createBackup();
+      if (password != null) data = await BackupCrypto.encrypt(data, password);
+
       final stamp = DateTime.now()
           .toIso8601String()
           .replaceAll(':', '-')
           .split('.')
           .first;
-      final name = 'oilpro-backup-$stamp.json';
+      final name = 'oilpro-backup-$stamp${encrypted ? '-protected' : ''}.json';
       final file = XFile.fromData(
-        utf8.encode(json),
+        utf8.encode(data),
         mimeType: 'application/json',
         name: name,
       );
@@ -81,6 +116,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         await file.saveTo(location.path);
         _showMessage('Резервная копия сохранена.');
       }
+      await BackupStorage.markExported();
+      await _loadInfo();
     } catch (error) {
       _showMessage('Не удалось создать копию: $error', error: true);
     } finally {
@@ -98,16 +135,34 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
     if (file == null || !mounted) return;
 
-    final String contents;
-    final BackupSummary summary;
+    String contents;
     try {
       contents = await file.readAsString();
+    } catch (error) {
+      _showMessage('Не удалось прочитать файл: $error', error: true);
+      return;
+    }
+
+    if (!mounted) return;
+    if (BackupCrypto.isEncrypted(contents)) {
+      final password = await askPassword(context, confirmNew: false);
+      if (password == null || !mounted) return;
+      setState(() => _busy = true);
+      try {
+        contents = await BackupCrypto.decrypt(contents, password);
+      } on BackupFormatException catch (error) {
+        _showMessage(error.message, error: true);
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+
+    final BackupSummary summary;
+    try {
       summary = ref.read(backupServiceProvider).inspectBackup(contents);
     } on BackupFormatException catch (error) {
       _showMessage(error.message, error: true);
-      return;
-    } catch (error) {
-      _showMessage('Не удалось прочитать файл: $error', error: true);
       return;
     }
     if (!mounted) return;
@@ -117,7 +172,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       'Заменить текущие данные?',
       'Из файла будут восстановлены клиенты: ${summary.clients}, '
           'автомобили: ${summary.vehicles}, товары: ${summary.products}, '
-          'заказы: ${summary.orders}. Текущая база будет заменена. Сначала рекомендуется сделать резервную копию.',
+          'заказы: ${summary.orders}. Текущая база будет заменена. '
+          'Перед заменой приложение само сохранит снимок текущих данных.',
       action: 'Восстановить',
       destructive: true,
     );
@@ -158,23 +214,63 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
+  /// Напоминание о копии вне устройства. Автокопии лежат на этом же
+  /// устройстве и не спасут при его потере или поломке.
+  Widget _exportStatus() {
+    if (!_infoLoaded) return const SizedBox.shrink();
+    final last = _lastExport;
+    final days = last == null ? null : DateTime.now().difference(last).inDays;
+    final stale = days == null || days >= 7;
+    final text = last == null
+        ? 'Копия вне этого устройства ещё не создавалась. Если устройство '
+              'потеряется или сломается, данные вернуть будет нечем.'
+        : days == 0
+        ? 'Последняя копия вне устройства: сегодня.'
+        : 'Последняя копия вне устройства: $days дн. назад.';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: stale ? FontWeight.w600 : FontWeight.w400,
+          color: stale
+              ? CupertinoColors.systemOrange
+              : CupertinoColors.systemGreen,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AppPage(
     title: 'Резервная копия',
     children: [
       const Hint(
         'Копия содержит данные клиентов, автомобилей, заказов, склада и '
-        'отчётов. Храните файл в надёжном месте.',
+        'отчётов. Для хранения в облаке или отправки используйте копию с '
+        'паролем.',
       ),
+      _exportStatus(),
       LiquidSection(
         header: const Text('Данные приложения'),
         children: [
           CupertinoListTile(
-            leading: const Icon(CupertinoIcons.square_arrow_up),
-            title: const Text('Создать резервную копию'),
-            subtitle: const Text('Сохранить файл или отправить его себе'),
+            leading: const Icon(CupertinoIcons.lock_shield),
+            title: const Text('Копия с паролем'),
+            subtitle: const Text(
+              'Зашифрованный файл, безопасно хранить в облаке',
+            ),
             trailing: const CupertinoListTileChevron(),
-            onTap: _busy ? null : () => _export(context),
+            onTap: _busy ? null : () => _export(context, encrypted: true),
+          ),
+          CupertinoListTile(
+            leading: const Icon(CupertinoIcons.square_arrow_up),
+            title: const Text('Копия без пароля'),
+            subtitle: const Text('Открытый файл: храните только у себя'),
+            trailing: const CupertinoListTileChevron(),
+            onTap: _busy ? null : () => _export(context, encrypted: false),
           ),
           CupertinoListTile(
             leading: const Icon(CupertinoIcons.square_arrow_down),
@@ -193,6 +289,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             ),
         ],
       ),
+      if (_autoDir != null)
+        Hint(
+          'Автоматические копии (раз в сутки, последние 14) лежат на этом '
+          'устройстве: $_autoDir',
+        ),
       if (_busy) const Loading(),
       if (_message != null)
         Padding(

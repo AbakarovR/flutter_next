@@ -37,19 +37,21 @@ class LiquidSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: margin ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    child: Glass(
-      radius: 24,
-      child: CupertinoListSection.insetGrouped(
-        header: header,
-        footer: footer,
-        margin: EdgeInsets.zero,
-        backgroundColor: CupertinoColors.transparent,
-        decoration: BoxDecoration(
-          color: CupertinoColors.transparent,
-          borderRadius: BorderRadius.circular(24),
+    child: RepaintBoundary(
+      child: Glass(
+        radius: 24,
+        child: CupertinoListSection.insetGrouped(
+          header: header,
+          footer: footer,
+          margin: EdgeInsets.zero,
+          backgroundColor: CupertinoColors.transparent,
+          decoration: BoxDecoration(
+            color: CupertinoColors.transparent,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          clipBehavior: Clip.antiAlias,
+          children: children,
         ),
-        clipBehavior: Clip.antiAlias,
-        children: children,
       ),
     ),
   );

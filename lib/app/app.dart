@@ -16,11 +16,11 @@ class OilProApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const CupertinoApp(
+    return CupertinoApp(
       title: 'OilPro',
       debugShowCheckedModeBanner: false,
-      scrollBehavior: _AppScroll(),
-      theme: CupertinoThemeData(
+      scrollBehavior: const _AppScroll(),
+      theme: const CupertinoThemeData(
         primaryColor: CupertinoColors.systemBlue,
         scaffoldBackgroundColor: CupertinoColors.transparent,
         barBackgroundColor: CupertinoDynamicColor.withBrightness(
@@ -28,10 +28,21 @@ class OilProApp extends StatelessWidget {
           darkColor: Color(0xCC101927),
         ),
       ),
-      locale: Locale('ru'),
-      supportedLocales: [Locale('ru'), Locale('en')],
-      localizationsDelegates: [GlobalCupertinoLocalizations.delegate],
-      home: HomeShell(),
+      locale: const Locale('ru'),
+      supportedLocales: const [Locale('ru'), Locale('en')],
+      localizationsDelegates: const [GlobalCupertinoLocalizations.delegate],
+      builder: (context, child) {
+        // Крупный системный шрифт поддерживаем, но до предела: иначе
+        // фиксированные высоты и ширины в интерфейсе ломаются.
+        final scaler = MediaQuery.textScalerOf(
+          context,
+        ).clamp(minScaleFactor: 1.0, maxScaleFactor: 1.4);
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: scaler),
+          child: child!,
+        );
+      },
+      home: const HomeShell(),
     );
   }
 }

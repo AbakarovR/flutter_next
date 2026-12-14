@@ -59,7 +59,12 @@ class InventoryRepository {
   Stream<List<StockMovement>> watchMovements(String productId) {
     return (db.select(db.stockMovements)
           ..where((m) => m.productId.equals(productId) & m.deletedAt.isNull())
-          ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
+          ..orderBy([
+            (m) => OrderingTerm.desc(m.createdAt),
+            // Время хранится с точностью до секунды: при равенстве
+            // новее та запись, что добавлена позже.
+            (m) => OrderingTerm.desc(const CustomExpression<int>('rowid')),
+          ])
           ..limit(50))
         .watch();
   }
@@ -210,6 +215,7 @@ class InventoryRepository {
     int? costKopecks,
     String? note,
     String? orderId,
+    String? id,
   }) {
     final validDelta = switch (kind) {
       MovementKind.receipt => deltaMilli > 0,
@@ -221,6 +227,14 @@ class InventoryRepository {
     }
     // Запись в журнале и новый остаток: либо оба, либо ни одного.
     return db.transaction(() async {
+      // Движение с заданным id применяется один раз. Если такое уже есть
+      // (например, пришло с другого устройства), второй раз ничего не делаем.
+      if (id != null) {
+        final existing = await (db.select(
+          db.stockMovements,
+        )..where((m) => m.id.equals(id))).getSingleOrNull();
+        if (existing != null) return;
+      }
       final p = await _getProduct(productId);
       final nextStock = p.stockMilli + deltaMilli;
       if (nextStock < 0) {
@@ -239,6 +253,7 @@ class InventoryRepository {
           .into(db.stockMovements)
           .insert(
             StockMovementsCompanion.insert(
+              id: id == null ? const Value.absent() : Value(id),
               productId: productId,
               kind: kind,
               deltaMilli: deltaMilli,

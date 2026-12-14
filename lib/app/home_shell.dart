@@ -92,7 +92,10 @@ class _HomeShellState extends State<HomeShell> {
           valueListenable: _observers[_index].depth,
           builder: (context, depth, _) {
             // Панель видна только на корневых списках вкладок.
-            final showBar = depth <= 1;
+            // Панель видна только на корневых списках вкладок и скрывается,
+            // пока открыта клавиатура: на телефоне она иначе занимает место.
+            final keyboardOpen = mq.viewInsets.bottom > 0;
+            final showBar = depth <= 1 && !keyboardOpen;
             final space = showBar
                 ? _barHeight + 12 + safeBottom + 8
                 : safeBottom;
@@ -180,7 +183,7 @@ class _FloatingTabBar extends StatelessWidget {
     final idle = CupertinoColors.systemGrey.resolveFrom(context);
     final n = _items.length;
 
-    return Glass(
+    return GlassBlur(
       radius: height / 2,
       child: SizedBox(
         height: height,

@@ -18,7 +18,10 @@ class ClientsPage extends ConsumerStatefulWidget {
 }
 
 class _ClientsPageState extends ConsumerState<ClientsPage> {
+  static const _pageSize = 60;
+
   String _query = '';
+  int _limit = _pageSize; // сколько клиентов показано
 
   /// Поиск по имени, телефону или госномеру.
   bool _match(ClientListItem i) {
@@ -38,9 +41,13 @@ class _ClientsPageState extends ConsumerState<ClientsPage> {
       return const LargeTitlePage(title: 'Клиенты', children: [Loading()]);
     }
 
-    // Раскладываем по первой букве имени (список уже отсортирован).
+    // Список уже отсортирован по имени, поэтому первые N дают целые буквы.
+    final matched = all.where(_match).toList();
+    final hiddenCount = matched.length - _limit;
+
+    // Раскладываем по первой букве имени.
     final groups = <String, List<ClientListItem>>{};
-    for (final i in all.where(_match)) {
+    for (final i in matched.take(_limit)) {
       final name = i.client.name.trim();
       final ch = name.isEmpty ? '#' : name[0].toUpperCase();
       final key = RegExp(r'[A-ZА-ЯЁ]').hasMatch(ch) ? ch : '#';
@@ -59,10 +66,12 @@ class _ClientsPageState extends ConsumerState<ClientsPage> {
             onPressed: _add,
           )
         else ...[
-          SearchField(
-            'Имя, телефон или госномер',
-            (v) => setState(() => _query = v),
-          ),
+          SearchField('Имя, телефон или госномер', (v) {
+            setState(() {
+              _query = v;
+              _limit = _pageSize;
+            });
+          }),
           if (groups.isEmpty)
             const EmptyState(
               icon: CupertinoIcons.search,
@@ -72,6 +81,11 @@ class _ClientsPageState extends ConsumerState<ClientsPage> {
             LiquidSection(
               header: Text(e.key),
               children: [for (final i in e.value) _tile(i)],
+            ),
+          if (hiddenCount > 0)
+            CupertinoButton(
+              onPressed: () => setState(() => _limit += _pageSize),
+              child: Text('Показать ещё (осталось: $hiddenCount)'),
             ),
           Hint('Всего клиентов: ${all.length}'),
         ],

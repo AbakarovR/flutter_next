@@ -2,7 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import 'tables.dart';
-
+import 'database_files.dart';
 export 'tables.dart';
 
 part 'app_database.g.dart';
@@ -17,6 +17,7 @@ part 'app_database.g.dart';
     StockMovements,
     Sales,
     Expenses,
+    Payments,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -26,6 +27,9 @@ class AppDatabase extends _$AppDatabase {
   /// drift_flutter продолжает использовать нативную базу данных.
   static QueryExecutor _connect() => driftDatabase(
     name: 'oilpro',
+    native: DriftNativeOptions(
+      databasePath: () => DatabaseFiles.resolvePath(currentSchemaVersion),
+    ),
     web: DriftWebOptions(
       sqlite3Wasm: Uri.parse('sqlite3.wasm'),
       driftWorker: Uri.parse('drift_worker.js'),
@@ -39,8 +43,15 @@ class AppDatabase extends _$AppDatabase {
   /// 6 → 7: уточнить категории складских товаров.
   /// 7 → 8: индексы и триггеры целостности создаются миграцией,
   /// а не при каждом запуске приложения.
+  /// Текущая версия схемы. Вынесена в константу, чтобы файл базы можно было
+  /// сверить с ней до открытия (см. DatabaseFiles). При изменении схемы
+  /// поднимайте её здесь.
+  /// 8 → 9: оплаты заказов (таблица payments). Прежние проведённые заказы
+  /// считаются оплаченными.
+  static const currentSchemaVersion = 9;
+
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => currentSchemaVersion;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -110,8 +121,10 @@ class AppDatabase extends _$AppDatabase {
           }
         }
       }
-      if (from < 8) {
-        await _rebuildStaticSchema();
+      if (from < 9) {
+        await m.createTable(payments);
+        await _rebuildStaticSchema(); // индексы и триггеры, включая оплаты
+        await backfillLegacyPayments();
       }
     },
     beforeOpen: (details) async {
@@ -157,10 +170,10 @@ class AppDatabase extends _$AppDatabase {
       final clock = await customSelect(
         'SELECT trigger_version FROM sync_clock WHERE id = 1',
       ).getSingle();
-      if (clock.read<int>('trigger_version') < 1) {
+      if (clock.read<int>('trigger_version') < 2) {
         await _installSyncTriggers();
         await customStatement(
-          'UPDATE sync_clock SET trigger_version = 1 WHERE id = 1',
+          'UPDATE sync_clock SET trigger_version = 2 WHERE id = 1',
         );
       }
     },
@@ -178,6 +191,7 @@ class AppDatabase extends _$AppDatabase {
       'stock_movements',
       'sales',
       'expenses',
+      'payments',
     ];
 
     for (final table in tables) {
@@ -226,6 +240,24 @@ class AppDatabase extends _$AppDatabase {
         }
       });
 
+  /// Заказы, проведённые до появления учёта оплат, считаем оплаченными
+  /// полностью: иначе вся прежняя история стала бы долгами. Id оплаты
+  /// выводится из id заказа, поэтому повторный вызов и вызов на другом
+  /// устройстве не создают дубликатов.
+  Future<void> backfillLegacyPayments() => customStatement('''
+    INSERT OR IGNORE INTO payments
+      (id, order_id, amount_kopecks, method, note, created_at, updated_at)
+    SELECT substr(id, 1, 14) || '5' || substr(id, 16), id, total_kopecks,
+           'other', 'Оплачено до введения учёта оплат',
+           COALESCE(completed_at, updated_at),
+           CAST(strftime('%s', 'now') AS INTEGER)
+    FROM orders
+    WHERE status = 'completed' AND deleted_at IS NULL AND total_kopecks > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM payments p WHERE p.order_id = orders.id
+      )
+  ''');
+
   /// Индексы и триггеры целостности. Вызывается при создании базы и из
   /// миграции. Меняя правило проверки, поднимите schemaVersion и добавьте
   /// вызов в onUpgrade: старые триггеры при этом пересоздаются.
@@ -237,6 +269,9 @@ class AppDatabase extends _$AppDatabase {
   /// Индексы для частых фильтров и соединений.
   Future<void> _createIndexes() async {
     const statements = [
+      'CREATE INDEX IF NOT EXISTS payments_order_idx ON payments (order_id)',
+      'CREATE INDEX IF NOT EXISTS payments_created_idx '
+          'ON payments (created_at)',
       'CREATE INDEX IF NOT EXISTS orders_status_completed_idx '
           'ON orders (status, completed_at)',
       'CREATE INDEX IF NOT EXISTS orders_vehicle_idx ON orders (vehicle_id)',
@@ -289,6 +324,7 @@ class AppDatabase extends _$AppDatabase {
           'NEW.qty_milli > 0 AND NEW.price_kopecks >= 0 AND '
           'NEW.cost_kopecks >= 0',
       'expenses': 'NEW.amount_kopecks > 0',
+      'payments': 'NEW.amount_kopecks > 0',
     };
 
     for (final entry in checks.entries) {
@@ -307,4 +343,3 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 }
-

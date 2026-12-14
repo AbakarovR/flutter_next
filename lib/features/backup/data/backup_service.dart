@@ -80,6 +80,10 @@ class BackupService {
       'expenses': [
         for (final row in await db.select(db.expenses).get()) row.toJson(),
       ],
+
+      'payments': [
+        for (final row in await db.select(db.payments).get()) row.toJson(),
+      ],
     };
 
     return const JsonEncoder.withIndent('  ').convert({
@@ -109,7 +113,10 @@ class BackupService {
     final snapshot = await createBackup();
     // Страховка на диске: восстановление можно откатить и после перезапуска.
     await _snapshotSink(snapshot);
-    await db.transaction(() async {
+    // Восстановление не должно попадать в очередь отправки: сотни удалений
+    // и вставок, которые сервер всё равно не принимает как физические.
+    await db.applyRemoteChanges(() async {
+      await db.delete(db.payments).go();
       await db.delete(db.orderItems).go();
       await db.delete(db.stockMovements).go();
       await db.delete(db.sales).go();
@@ -132,6 +139,9 @@ class BackupService {
         if (rows.orders.isNotEmpty) {
           batch.insertAll(db.orders, rows.orders);
         }
+        if (rows.payments.isNotEmpty) {
+          batch.insertAll(db.payments, rows.payments);
+        }
         if (rows.orderItems.isNotEmpty) {
           batch.insertAll(db.orderItems, rows.orderItems);
         }
@@ -145,6 +155,11 @@ class BackupService {
           batch.insertAll(db.expenses, rows.expenses);
         }
       });
+      // Копия старого формата без оплат: проведённые заказы считаем оплаченными.
+      if (!rows.hasPayments) await db.backfillLegacyPayments();
+      // Копия заменяет всё состояние: старая очередь относится к данным,
+      // которых больше нет.
+      await db.customStatement('DELETE FROM sync_outbox');
     });
     _previousSnapshot = snapshot;
   }
@@ -220,6 +235,14 @@ class BackupService {
           Expense.fromJson,
           (r) => r.toCompanion(true),
         ),
+        payments: _readRows(
+          data,
+          'payments',
+          Payment.fromJson,
+          (r) => r.toCompanion(true),
+          optional: true, // в копиях старого формата оплат нет
+        ),
+        hasPayments: data['payments'] is List,
       );
     } on BackupFormatException {
       rethrow;
@@ -234,9 +257,11 @@ class BackupService {
     Map<String, dynamic> data,
     String key,
     R Function(Map<String, dynamic>) decode,
-    T Function(R) toCompanion,
-  ) {
+    T Function(R) toCompanion, {
+    bool optional = false,
+  }) {
     final value = data[key];
+    if (value == null && optional) return <T>[];
     if (value is! List) {
       throw BackupFormatException('В копии отсутствует таблица $key.');
     }
@@ -260,6 +285,8 @@ class _BackupRows {
     required this.stockMovements,
     required this.sales,
     required this.expenses,
+    required this.payments,
+    required this.hasPayments,
   });
 
   final List<ClientsCompanion> clients;
@@ -270,4 +297,9 @@ class _BackupRows {
   final List<StockMovementsCompanion> stockMovements;
   final List<SalesCompanion> sales;
   final List<ExpensesCompanion> expenses;
+  final List<PaymentsCompanion> payments;
+
+  /// false у копий старого формата: после их восстановления проведённые
+  /// заказы считаются оплаченными.
+  final bool hasPayments;
 }

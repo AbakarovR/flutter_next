@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -7,14 +8,21 @@ import '../../../core/utils/money.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/pill_tabs.dart';
 import '../../../core/widgets/plate_badge.dart';
+import '../../../core/widgets/safe_action.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../../backup/ui/backup_page.dart';
 import '../../inventory/providers.dart';
 import '../../orders/data/orders_repository.dart';
 import '../../orders/order_ext.dart';
 import '../../orders/ui/order_details_page.dart';
+import '../../payments/data/payments_repository.dart';
+import '../../payments/payment_ext.dart';
+import '../../payments/providers.dart';
+import '../../payments/ui/debts_page.dart';
+import '../data/reports_repository.dart';
 import '../providers.dart';
 import '../report_logic.dart';
+import 'expense_page.dart';
 
 class ReportsPage extends ConsumerStatefulWidget {
   const ReportsPage({super.key});
@@ -55,10 +63,13 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
     final range = _range;
     final orders = ref.watch(reportOrdersProvider(range)).value;
     final sales = ref.watch(reportSalesProvider(range)).value;
-    final units = {
-      for (final product in ref.watch(productsProvider).value ?? <Product>[])
-        product.id: product.unit,
-    };
+    final lines = ref.watch(reportLinesProvider(range)).value;
+    final expenses = ref.watch(reportExpensesProvider(range)).value;
+    final products = ref.watch(productsProvider).value ?? <Product>[];
+    final payments =
+        ref.watch(paymentsInRangeProvider(range)).value ?? const <Payment>[];
+    final debts = ref.watch(debtsProvider).value ?? const <DebtItem>[];
+    final units = {for (final product in products) product.id: product.unit};
 
     return LargeTitlePage(
       title: 'Отчёт',
@@ -73,10 +84,23 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           },
           onChanged: (p) => setState(() => _period = p),
         ),
-        if (orders == null || sales == null)
+        if (orders == null ||
+            sales == null ||
+            lines == null ||
+            expenses == null)
           const Loading()
         else
-          ..._body(orders, sales, units),
+          ..._body(
+            range,
+            orders,
+            sales,
+            lines,
+            expenses,
+            units,
+            products,
+            payments,
+            debts,
+          ),
       ],
     );
   }
@@ -112,23 +136,239 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
   // ───────────── Содержимое ─────────────
 
   List<Widget> _body(
+    Range range,
     List<OrderListItem> orders,
     List<Sale> sales,
+    List<OrderLine> lines,
+    List<Expense> expenses,
     Map<String, String> units,
-  ) => [
-    ActionRow([
-      ActionItem(
-        CupertinoIcons.archivebox,
-        'Бэкап',
-        () => openPage(context, const BackupPage()),
+    List<Product> products,
+    List<Payment> payments,
+    List<DebtItem> debts,
+  ) {
+    final report = buildReport(
+      ordersCount: orders.length,
+      lines: lines,
+      sales: sales,
+      expenses: expenses,
+      products: {for (final p in products) p.id: p},
+    );
+    final empty = orders.isEmpty && sales.isEmpty && expenses.isEmpty;
+
+    return [
+      ActionRow([
+        ActionItem(
+          CupertinoIcons.minus_circle,
+          'Расход',
+          () => openPage(context, const ExpensePage(), modal: true),
+          color: CupertinoColors.systemOrange,
+        ),
+        ActionItem(
+          CupertinoIcons.doc_on_doc,
+          'Копировать',
+          () => _copy(range, report),
+        ),
+        ActionItem(
+          CupertinoIcons.archivebox,
+          'Бэкап',
+          () => openPage(context, const BackupPage()),
+        ),
+      ]),
+      if (debts.isNotEmpty) _debtsTile(debts),
+      if (empty)
+        const Hint('За выбранный период операций пока нет.')
+      else ...[
+        _summarySection(report),
+        if (payments.isNotEmpty) _paymentsSection(payments),
+        if (report.products.isNotEmpty) _productsSection(report),
+        if (expenses.isNotEmpty) _expensesSection(expenses),
+      ],
+      if (orders.isNotEmpty) _ordersSection(orders),
+      if (sales.isNotEmpty) _salesSection(sales, units),
+    ];
+  }
+
+  Future<void> _copy(Range range, Report report) async {
+    final text = reportText(report, periodTitle(_period, range));
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    await notice(
+      context,
+      'Скопировано',
+      'Отчёт за период скопирован. Его можно вставить в сообщение или заметку.',
+    );
+  }
+
+  Widget _summarySection(Report r) {
+    Widget row(String title, int kopecks, {bool bold = false, Color? color}) =>
+        CupertinoListTile(
+          title: Text(
+            title,
+            style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
+          ),
+          additionalInfo: Text(
+            formatMoney(kopecks),
+            style: TextStyle(fontWeight: FontWeight.w700, color: color),
+          ),
+        );
+
+    final net = r.netProfit;
+    return LiquidSection(
+      header: const Text('Итоги периода'),
+      footer: Text(
+        'Работы ${formatMoney(r.works)} · товары в заказах '
+        '${formatMoney(r.goodsInOrders)} · розница ${formatMoney(r.retail)}',
       ),
-    ]),
-    if (orders.isEmpty)
-      const Hint('За выбранный период заказ-нарядов пока нет.')
-    else
-      _ordersSection(orders),
-    if (sales.isNotEmpty) _salesSection(sales, units),
-  ];
+      children: [
+        row('Выручка', r.revenue),
+        row('Себестоимость товаров', r.cost),
+        row('Валовая прибыль', r.grossProfit),
+        row('Расходы', r.expenses),
+        row(
+          'Чистая прибыль',
+          net,
+          bold: true,
+          color: net < 0
+              ? CupertinoColors.systemRed
+              : CupertinoColors.systemGreen,
+        ),
+        row('Средний чек', r.avgCheck),
+      ],
+    );
+  }
+
+  Widget _paymentsSection(List<Payment> payments) {
+    final byMethod = <PaymentMethod, int>{};
+    for (final p in payments) {
+      byMethod.update(
+        p.method,
+        (v) => v + p.amountKopecks,
+        ifAbsent: () => p.amountKopecks,
+      );
+    }
+    final total = byMethod.values.fold<int>(0, (s, v) => s + v);
+    return LiquidSection(
+      header: const Text('Получено по заказам'),
+      footer: const Text(
+        'Деньги, принятые за период, независимо от даты проведения заказа.',
+      ),
+      children: [
+        for (final m in PaymentMethod.values)
+          if ((byMethod[m] ?? 0) > 0)
+            CupertinoListTile(
+              leading: Icon(m.icon),
+              title: Text(m.title),
+              additionalInfo: Text(
+                formatMoney(byMethod[m]!),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+        CupertinoListTile(
+          title: const Text(
+            'Всего получено',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          additionalInfo: Text(
+            formatMoney(total),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _debtsTile(List<DebtItem> debts) {
+    final total = debts.fold<int>(0, (s, d) => s + d.debtKopecks);
+    return LiquidSection(
+      children: [
+        CupertinoListTile(
+          leading: const Icon(
+            CupertinoIcons.exclamationmark_circle,
+            color: CupertinoColors.systemOrange,
+          ),
+          title: const Text('Долги клиентов'),
+          subtitle: Text('Неоплаченных заказов: ${debts.length}'),
+          additionalInfo: Text(
+            formatMoney(total),
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: CupertinoColors.systemRed,
+            ),
+          ),
+          trailing: const CupertinoListTileChevron(),
+          onTap: () => openPage(context, const DebtsPage()),
+        ),
+      ],
+    );
+  }
+
+  Widget _productsSection(Report r) {
+    final top = r.products.take(10).toList();
+    return LiquidSection(
+      header: const Text('Товары: прибыль'),
+      footer: r.products.length > top.length
+          ? Text(
+              'Показаны 10 из ${r.products.length}. '
+              'Полный список есть в скопированном отчёте.',
+            )
+          : null,
+      children: [
+        for (final p in top)
+          CupertinoListTile(
+            title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              '${formatQty(p.qty)} ${p.unit} · выручка ${formatMoney(p.revenue)}'
+              '${p.markup == null ? '' : ' · наценка ${p.markup}%'}',
+            ),
+            additionalInfo: Text(
+              formatMoney(p.profit),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: p.profit < 0 ? CupertinoColors.systemRed : null,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _expensesSection(List<Expense> expenses) => LiquidSection(
+    header: Text('Расходы: ${expenses.length}'),
+    footer: const Text('Свайп влево: удалить расход.'),
+    children: [
+      for (final e in expenses)
+        Dismissible(
+          key: ValueKey(e.id),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            color: CupertinoColors.systemRed,
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 20),
+            child: const Icon(
+              CupertinoIcons.delete,
+              color: CupertinoColors.white,
+            ),
+          ),
+          confirmDismiss: (_) => confirm(
+            context,
+            'Удалить расход?',
+            '${e.title} · ${formatMoney(e.amountKopecks)}',
+          ),
+          onDismissed: (_) => runSafely(
+            context,
+            () => ref.read(reportsRepositoryProvider).deleteExpense(e),
+          ),
+          child: CupertinoListTile(
+            title: Text(e.title),
+            subtitle: Text(formatTime(e.createdAt)),
+            additionalInfo: Text(
+              formatMoney(e.amountKopecks),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+    ],
+  );
 
   Widget _ordersSection(List<OrderListItem> orders) => LiquidSection(
     header: Text('Проведённые заказы: ${orders.length}'),
@@ -197,8 +437,10 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               '${sale.title}. Деньги и товар будут возвращены в учёт и на склад.',
               action: 'Отменить',
             ),
-            onDismissed: (_) =>
-                ref.read(reportsRepositoryProvider).cancelSale(sale),
+            onDismissed: (_) => runSafely(
+              context,
+              () => ref.read(reportsRepositoryProvider).cancelSale(sale),
+            ),
             child: CupertinoListTile(
               title: Text(sale.title),
               subtitle: Text(

@@ -24,6 +24,8 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
   String _query = '';
   ProductFilter _filter = const ProductFilter(tab: TopTab.oil);
   _Status _status = _Status.all;
+  static const _pageSize = 60;
+  int _limit = _pageSize; // сколько товаров показано
 
   bool _match(Product p) {
     final statusOk = switch (_status) {
@@ -49,6 +51,7 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
     _filter = filter;
     _query = '';
     _status = _Status.all;
+    _limit = _pageSize;
   });
 
   @override
@@ -111,7 +114,10 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
         ] else ...[
           SearchField(
             'Найти товар в этом разделе',
-            (v) => setState(() => _query = v),
+            (v) => setState(() {
+              _query = v;
+              _limit = _pageSize;
+            }),
             key: ObjectKey(_filter),
           ),
           ProductFilterBar(
@@ -133,9 +139,10 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
                         label: label,
                         color: color,
                         selected: _status == s,
-                        onTap: () => setState(
-                          () => _status = _status == s ? _Status.all : s,
-                        ),
+                        onTap: () => setState(() {
+                          _status = _status == s ? _Status.all : s;
+                          _limit = _pageSize;
+                        }),
                       ),
                     ),
                   ),
@@ -152,11 +159,20 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
               icon: CupertinoIcons.search,
               text: 'Ничего не найдено',
             )
-          else
+          else ...[
             LiquidSection(
-              margin: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: [for (final p in items) _tile(p)],
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              children: [for (final p in items.take(_limit)) _tile(p)],
             ),
+            if (items.length > _limit)
+              CupertinoButton(
+                onPressed: () => setState(() => _limit += _pageSize),
+                child: Text(
+                  'Показать ещё (осталось: ${items.length - _limit})',
+                ),
+              ),
+            const SizedBox(height: 16),
+          ],
         ],
       ],
     );

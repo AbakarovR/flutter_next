@@ -44,6 +44,10 @@ enum ItemKind { product, work }
 /// Тип движения склада.
 enum MovementKind { receipt, sale, adjustment }
 
+/// Способ оплаты заказа. «Не указан» получают оплаты, внесённые автоматически
+/// для заказов, проведённых до появления учёта оплат.
+enum PaymentMethod { cash, card, transfer, other }
+
 // ───────────── Общие колонки ─────────────
 
 /// Колонки, которые есть в КАЖДОЙ таблице: UUID, updatedAt, deletedAt.
@@ -140,6 +144,17 @@ class OrderItems extends Table with SyncColumns {
   /// Снимок закупочной цены за единицу. Записывается при проведении заказа.
   /// 0 = снимка нет (старые заказы).
   IntColumn get costKopecks => integer().withDefault(const Constant(0))();
+}
+
+/// Оплата заказа. Заказ может оплачиваться частями. Остаток (долг) не
+/// хранится, а считается как сумма заказа минус оплаты: так два устройства
+/// не смогут расходиться в «остатке».
+class Payments extends Table with SyncColumns {
+  TextColumn get orderId => text().references(Orders, #id)();
+  IntColumn get amountKopecks => integer()();
+  TextColumn get method =>
+      textEnum<PaymentMethod>().withDefault(const Constant('cash'))();
+  TextColumn get note => text().nullable()();
 }
 
 /// Журнал движений склада. Каждая запись это одно изменение остатка.

@@ -1,5 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
+import 'dart:ui' show ImageFilter;
 
 /// Мягкий диагональный градиент от светлого оттенка к основному цвету.
 /// Делает плоские иконки «объёмными».
@@ -48,6 +49,68 @@ class Glass extends StatelessWidget {
           ),
         ),
         child: child,
+      ),
+    );
+  }
+}
+
+/// Настоящее стекло: размывает всё, что находится под ним.
+/// Дорогое, поэтому только для панелей, которые лежат поверх
+/// прокручиваемого содержимого (нижняя и верхняя). Карточки в списках
+/// используют лёгкий [Glass]. Если на слабом телефоне будут тормоза,
+/// уменьшите [sigma] до 12.
+class GlassBlur extends StatelessWidget {
+  const GlassBlur({
+    super.key,
+    required this.child,
+    this.radius = 28,
+    this.sigma = 22,
+  });
+
+  final Widget child;
+  final double radius;
+  final double sigma;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+    final r = BorderRadius.circular(radius);
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: r,
+          boxShadow: [
+            BoxShadow(
+              color: dark ? const Color(0x33000000) : const Color(0x140F3268),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: r,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: r,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: dark
+                      ? const [Color(0x99223149), Color(0x800F1826)]
+                      : const [Color(0xB3FFFFFF), Color(0x8CEAF2FF)],
+                ),
+                border: Border.all(
+                  color: dark
+                      ? const Color(0x40FFFFFF)
+                      : const Color(0xB3FFFFFF),
+                ),
+              ),
+              child: child,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -345,52 +408,61 @@ class GlassTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
     final top = MediaQuery.paddingOf(context).top;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: dark ? const Color(0xF20E1725) : const Color(0xF2F4F8FF),
-        border: Border(
-          bottom: BorderSide(
-            color: dark ? const Color(0x30FFFFFF) : const Color(0xBFFFFFFF),
-          ),
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.only(top: top),
-        child: SizedBox(
-          height: height,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 120),
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: CupertinoColors.label.resolveFrom(context),
-                  ),
+    return RepaintBoundary(
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xB30E1725) : const Color(0xB8F4F8FF),
+              border: Border(
+                bottom: BorderSide(
+                  color: dark
+                      ? const Color(0x30FFFFFF)
+                      : const Color(0xBFFFFFFF),
                 ),
               ),
-              if (leading != null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: leading,
-                  ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(top: top),
+              child: SizedBox(
+                height: height,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 120),
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: CupertinoColors.label.resolveFrom(context),
+                        ),
+                      ),
+                    ),
+                    if (leading != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: leading,
+                        ),
+                      ),
+                    if (trailing != null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: trailing,
+                        ),
+                      ),
+                  ],
                 ),
-              if (trailing != null)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: trailing,
-                  ),
-                ),
-            ],
+              ),
+            ),
           ),
         ),
       ),

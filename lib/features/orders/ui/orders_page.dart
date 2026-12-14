@@ -14,6 +14,7 @@ import '../providers.dart';
 import 'new_order_page.dart';
 import 'order_details_page.dart';
 import 'order_widgets.dart';
+import '../../payments/providers.dart';
 
 class OrdersPage extends ConsumerStatefulWidget {
   const OrdersPage({super.key});
@@ -29,6 +30,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
   int _tab = 0; // 0 все, 1 в работе, 2 проведены (порядок как у OrderStatus)
   int _completedLimit = _pageSize; // сколько проведённых заказов загружено
   List<OrderListItem>? _lastRecent; // чтобы список не мигал при «Показать ещё»
+  Map<String, int> _debts = const {}; // остаток долга по id заказа
 
   bool _isDraft(OrderListItem i) => i.order.status == OrderStatus.draft;
 
@@ -49,6 +51,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
   @override
   Widget build(BuildContext context) {
     final searching = _query.trim().isNotEmpty;
+    _debts = ref.watch(orderDebtsProvider);
 
     // Сводка и обычный список: «В работе» и последние проведённые.
     final recent =
@@ -205,6 +208,17 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             ),
           ),
           if (draft) ...[const SizedBox(height: 4), OrderStatusPill(o.status)],
+          if (!draft && (_debts[o.id] ?? 0) > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Долг ${formatMoney(_debts[o.id]!)}',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: CupertinoColors.systemRed,
+              ),
+            ),
+          ],
         ],
       ),
       trailing: const CupertinoListTileChevron(),

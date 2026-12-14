@@ -17,6 +17,10 @@ import 'order_item_form_page.dart';
 import 'order_widgets.dart';
 import 'product_picker_page.dart';
 import 'works_form_page.dart';
+import '../../payments/providers.dart';
+import '../../payments/ui/order_payments_section.dart';
+import '../../payments/ui/payment_dialogs.dart';
+import '../../documents/ui/order_document_actions.dart';
 
 /// Строка «название слева, сумма справа» для блока итогов.
 Widget _sumRow(String title, int kopecks) => CupertinoListTile(
@@ -146,6 +150,11 @@ class OrderDetailsPage extends ConsumerWidget {
               () => _copyReceipt(context, data, items),
             ),
             ActionItem(
+              CupertinoIcons.printer,
+              'PDF / печать',
+              () => showOrderDocumentMenu(context, ref, orderId),
+            ),
+            ActionItem(
               CupertinoIcons.arrow_uturn_left,
               'Вернуть в работу',
               () async {
@@ -232,12 +241,21 @@ class OrderDetailsPage extends ConsumerWidget {
           ],
         ),
 
+        // ── Оплата ──
+        OrderPaymentsSection(
+          orderId: orderId,
+          totalKopecks: draft ? total : o.totalKopecks,
+          completed: !draft,
+        ),
+
         // ── Провести ──
         if (draft) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: CupertinoButton.filled(
-              onPressed: items.isEmpty ? null : () => _complete(context, repo),
+              onPressed: items.isEmpty
+                  ? null
+                  : () => _complete(context, ref, repo),
               child: Text(
                 items.isEmpty
                     ? 'Провести заказ'
@@ -311,8 +329,13 @@ class OrderDetailsPage extends ConsumerWidget {
     );
   }
 
-  /// Проверяем склад, спрашиваем подтверждение и проводим.
-  Future<void> _complete(BuildContext context, OrdersRepository repo) async {
+  /// Проверяем склад, спрашиваем подтверждение, проводим и сразу
+  /// спрашиваем, как клиент заплатил.
+  Future<void> _complete(
+    BuildContext context,
+    WidgetRef ref,
+    OrdersRepository repo,
+  ) async {
     final short = await repo.shortages(orderId);
     if (!context.mounted) return;
     if (short.isNotEmpty) {
@@ -327,10 +350,24 @@ class OrderDetailsPage extends ConsumerWidget {
       destructive: false,
     );
     if (!ok || !context.mounted) return;
-    await runSafely(
+
+    final done = await runSafely(
       context,
       () => repo.complete(orderId),
       title: 'Не удалось провести заказ',
+    );
+    if (!done || !context.mounted) return;
+
+    // Обычный случай: клиент заплатил. Одно нажатие вместо ручного ввода.
+    final payments = ref.read(paymentsRepositoryProvider);
+    final debt = await payments.debtOf(orderId);
+    if (debt <= 0 || !context.mounted) return;
+    final method = await askHowPaid(context, debt);
+    if (method == null || !context.mounted) return; // оплатит позже
+    await runSafely(
+      context,
+      () => payments.payRemaining(orderId, method),
+      title: 'Не удалось записать оплату',
     );
   }
 
