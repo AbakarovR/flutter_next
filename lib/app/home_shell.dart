@@ -103,25 +103,35 @@ class _HomeShellState extends State<HomeShell> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                NavigatorPopHandler(
-                  enabled: depth > 1,
-                  onPopWithResult: (result) =>
-                      _navKeys[_index].currentState?.maybePop(),
-                  child: MediaQuery(
-                    data: mq.copyWith(
-                      padding: mq.padding.copyWith(bottom: space),
-                    ),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 820),
-                        // IndexedStack хранит вкладки живыми: переключение
-                        // быстрое и не перезапускает содержимое экранов.
-                        child: IndexedStack(
-                          index: _index,
-                          children: [
-                            for (var i = 0; i < 5; i++)
-                              _tabs[i] ?? const SizedBox.shrink(),
-                          ],
+                PopScope(
+                  canPop: _index == 0 || depth > 1,
+                  onPopInvokedWithResult: (didPop, _) {
+                    // Внутри открытого экрана «назад» обрабатывает
+                    // NavigatorPopHandler, здесь только корни вкладок.
+                    if (!didPop && depth <= 1 && _index != 0) {
+                      setState(() => _index = 0);
+                    }
+                  },
+                  child: NavigatorPopHandler(
+                    enabled: depth > 1,
+                    onPopWithResult: (result) =>
+                        _navKeys[_index].currentState?.maybePop(),
+                    child: MediaQuery(
+                      data: mq.copyWith(
+                        padding: mq.padding.copyWith(bottom: space),
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          // IndexedStack хранит вкладки живыми: переключение
+                          // быстрое и не перезапускает содержимое экранов.
+                          child: IndexedStack(
+                            index: _index,
+                            children: [
+                              for (var i = 0; i < 5; i++)
+                                _tabs[i] ?? const SizedBox.shrink(),
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -371,18 +371,40 @@ class Hint extends StatelessWidget {
 }
 
 /// Строка поиска.
-class SearchField extends StatelessWidget {
+class SearchField extends StatefulWidget {
   const SearchField(this.placeholder, this.onChanged, {super.key});
   final String placeholder;
   final ValueChanged<String> onChanged;
+
+  @override
+  State<SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<SearchField> {
+  Timer? _debounce;
+
+  /// Поиск запускается, когда человек на 250 мс перестал печатать.
+  void _changed(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) widget.onChanged(value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
     child: Glass(
       radius: 17,
       child: CupertinoSearchTextField(
-        placeholder: placeholder,
-        onChanged: onChanged,
+        placeholder: widget.placeholder,
+        onChanged: _changed,
         backgroundColor: CupertinoColors.transparent,
         borderRadius: BorderRadius.circular(17),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),

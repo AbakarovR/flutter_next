@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
@@ -9,8 +10,15 @@ import 'core/utils/error_log.dart';
 import 'features/backup/data/auto_backup.dart';
 import 'features/backup/providers.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // На телефоне интерфейс рассчитан на портрет. Десктоп не трогаем.
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+  }
 
   // Ошибки отрисовки и ошибки в асинхронном коде попадают в журнал,
   // а не пропадают молча.
