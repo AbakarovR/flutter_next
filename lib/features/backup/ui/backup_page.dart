@@ -5,7 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
-
+import '../../../core/utils/error_log.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../data/backup_crypto.dart';
 import '../data/backup_service.dart';
@@ -117,11 +117,45 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         _showMessage('Резервная копия сохранена.');
       }
       await BackupStorage.markExported();
+      ref.invalidate(backupAgeDaysProvider);
       await _loadInfo();
     } catch (error) {
       _showMessage('Не удалось создать копию: $error', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _shareLog() async {
+    try {
+      final log = await ErrorLog.file();
+      if (log == null || !await log.exists() || await log.length() == 0) {
+        _showMessage('Журнал ошибок пуст: сбоев не было.');
+        return;
+      }
+      final file = XFile(
+        log.path,
+        mimeType: 'text/plain',
+        name: 'oilpro-errors.log',
+      );
+      final mobile =
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS;
+      if (kIsWeb || mobile) {
+        await SharePlus.instance.share(
+          ShareParams(files: [file], title: 'Журнал ошибок OilPro'),
+        );
+      } else {
+        final location = await getSaveLocation(
+          suggestedName: 'oilpro-errors.log',
+          confirmButtonText: 'Сохранить',
+        );
+        if (location == null) return;
+        await file.saveTo(location.path);
+        _showMessage('Журнал сохранён.');
+      }
+    } catch (error) {
+      _showMessage('Не удалось отправить журнал: $error', error: true);
     }
   }
 
@@ -287,6 +321,18 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               trailing: const CupertinoListTileChevron(),
               onTap: _busy ? null : _undo,
             ),
+        ],
+      ),
+      LiquidSection(
+        header: const Text('Диагностика'),
+        children: [
+          CupertinoListTile(
+            leading: const Icon(CupertinoIcons.ant),
+            title: const Text('Отправить журнал ошибок'),
+            subtitle: const Text('Если приложение вело себя странно'),
+            trailing: const CupertinoListTileChevron(),
+            onTap: _busy ? null : _shareLog,
+          ),
         ],
       ),
       if (_autoDir != null)

@@ -15,6 +15,7 @@ import 'new_order_page.dart';
 import 'order_details_page.dart';
 import 'order_widgets.dart';
 import '../../payments/providers.dart';
+import '../../backup/ui/backup_reminder.dart';
 
 class OrdersPage extends ConsumerStatefulWidget {
   const OrdersPage({super.key});
@@ -101,6 +102,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             onPressed: _add,
           )
         else ...[
+          const BackupReminder(),
           SearchField(
             'Имя клиента или госномер',
             (v) => setState(() => _query = v),

@@ -8,19 +8,24 @@ import 'package:path_provider/path_provider.dart';
 class ErrorLog {
   static const _maxBytes = 512 * 1024;
 
+  /// Файл журнала. На вебе файлов нет, поэтому null.
+  static Future<File?> file() async {
+    if (kIsWeb) return null;
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}${Platform.pathSeparator}oilpro-errors.log');
+  }
+
   static Future<void> write(Object error, StackTrace? stack) async {
     debugPrint('Ошибка: $error\n$stack');
     if (kIsWeb) return;
     try {
-      final dir = await getApplicationSupportDirectory();
-      final file = File(
-        '${dir.path}${Platform.pathSeparator}oilpro-errors.log',
-      );
+      final log = await file();
+      if (log == null) return;
       // Простая ротация: файл не растёт бесконечно.
-      if (await file.exists() && await file.length() > _maxBytes) {
-        await file.writeAsString('');
+      if (await log.exists() && await log.length() > _maxBytes) {
+        await log.writeAsString('');
       }
-      await file.writeAsString(
+      await log.writeAsString(
         '${DateTime.now().toIso8601String()} $error\n$stack\n\n',
         mode: FileMode.append,
         flush: true,
