@@ -12,6 +12,7 @@ class FormRow extends StatelessWidget {
     this.keyboardType,
     this.capitalization = TextCapitalization.none,
     this.maxLines = 1,
+    this.obscureText = false,
   });
 
   final String label;
@@ -20,10 +21,13 @@ class FormRow extends StatelessWidget {
   final TextInputType? keyboardType;
   final TextCapitalization capitalization;
   final int maxLines;
+  final bool obscureText;
 
   @override
   Widget build(BuildContext context) {
     final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+    final plainText =
+        !obscureText && keyboardType != TextInputType.emailAddress;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
@@ -39,6 +43,9 @@ class FormRow extends StatelessWidget {
               keyboardType: keyboardType,
               textCapitalization: capitalization,
               maxLines: maxLines,
+              obscureText: obscureText,
+              autocorrect: plainText,
+              enableSuggestions: plainText,
               cursorColor: CupertinoTheme.of(context).primaryColor,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               decoration: BoxDecoration(

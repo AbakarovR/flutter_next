@@ -48,7 +48,7 @@ class AppDatabase extends _$AppDatabase {
   /// поднимайте её здесь.
   /// 8 → 9: оплаты заказов (таблица payments). Прежние проведённые заказы
   /// считаются оплаченными.
-  static const currentSchemaVersion = 9;
+  static const currentSchemaVersion = 10;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -126,6 +126,11 @@ class AppDatabase extends _$AppDatabase {
         await _rebuildStaticSchema(); // индексы и триггеры, включая оплаты
         await backfillLegacyPayments();
       }
+      if (from < 10) {
+        // Триггеры целостности пересоздаются без запрета отрицательного
+        // остатка (нужно для синхронизации).
+        await _rebuildStaticSchema();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -144,6 +149,12 @@ class AppDatabase extends _$AppDatabase {
           operation TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')),
           change_version INTEGER NOT NULL,
           PRIMARY KEY (table_name, record_id)
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE IF NOT EXISTS sync_state (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
         )
       ''');
       await customStatement(
@@ -305,9 +316,11 @@ class AppDatabase extends _$AppDatabase {
     const checks = <String, String>{
       'clients': "length(trim(NEW.name)) > 0",
       'vehicles': 'NEW.mileage >= 0 AND length(trim(NEW.plate)) > 0',
+      // Остаток может стать отрицательным после синхронизации (две кассы
+      // продали последний литр), поэтому его знак здесь не проверяем.
       'products':
           'NEW.price_kopecks >= 0 AND NEW.cost_kopecks >= 0 AND '
-          'NEW.stock_milli >= 0 AND NEW.min_stock_milli >= 0',
+          'NEW.min_stock_milli >= 0',
       'orders': 'NEW.mileage >= 0 AND NEW.total_kopecks >= 0',
       'order_items':
           'NEW.qty_milli > 0 AND NEW.price_kopecks >= 0 AND '

@@ -23,6 +23,7 @@ import '../data/reports_repository.dart';
 import '../providers.dart';
 import '../report_logic.dart';
 import 'expense_page.dart';
+import '../../sync/ui/sync_page.dart';
 
 class ReportsPage extends ConsumerStatefulWidget {
   const ReportsPage({super.key});
@@ -174,6 +175,17 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
           () => openPage(context, const BackupPage()),
         ),
       ]),
+      LiquidSection(
+        children: [
+          CupertinoListTile(
+            leading: const Icon(CupertinoIcons.cloud),
+            title: const Text('Синхронизация'),
+            subtitle: const Text('Вход и общая база для нескольких устройств'),
+            trailing: const CupertinoListTileChevron(),
+            onTap: () => openPage(context, const SyncPage()),
+          ),
+        ],
+      ),
       if (debts.isNotEmpty) _debtsTile(debts),
       if (empty)
         const Hint('За выбранный период операций пока нет.')

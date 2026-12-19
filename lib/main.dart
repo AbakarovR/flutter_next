@@ -4,7 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'features/sync/providers.dart';
 import 'app/app.dart';
 import 'core/utils/error_log.dart';
 import 'features/backup/data/auto_backup.dart';
@@ -33,6 +33,10 @@ Future<void> main() async {
 
   // Контейнер создаём вручную, чтобы запустить автокопию вне экранов.
   final container = ProviderContainer();
+
+  // Автосинхронизация: сама ничего не делает, пока устройство не подключено
+  // к мастерской.
+  container.read(syncSchedulerProvider);
 
   // Через несколько секунд после запуска, чтобы не мешать первому кадру.
   unawaited(

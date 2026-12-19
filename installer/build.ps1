@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 # Work from the project root (parent of the installer folder).
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -37,7 +37,7 @@ if ($env:OILPRO_PFX -and $env:OILPRO_PFX_PASSWORD) {
     $isccArgs += "/DSignEnabled=1"
     $isccArgs += "/Soilsign=signtool.exe sign /f `"$($env:OILPRO_PFX)`" /p `"$($env:OILPRO_PFX_PASSWORD)`" /fd sha256 /tr http://timestamp.digicert.com /td sha256 `$f"
 } else {
-    Write-Host 'Подпись не настроена: установщик будет без подписи.'
+    Write-Host 'Signing is not configured: the installer will be unsigned.'
 }
 & $iscc @isccArgs installer\oilpro.iss
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compile failed' }
