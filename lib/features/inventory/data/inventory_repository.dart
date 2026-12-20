@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import '../../../core/utils/user_error.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/app_clock.dart';
 
 /// Нарушение складского ограничения. Остаток товара не может стать
 /// отрицательным при любом движении, независимо от того, какой экран его
@@ -140,7 +141,7 @@ class InventoryRepository {
         costKopecks: Value(costKopecks),
         minStockMilli: Value(minStockMilli),
         gearbox: Value(gearbox),
-        updatedAt: Value(DateTime.now()),
+        updatedAt: Value(AppClock.now()),
       ),
     );
   }
@@ -148,7 +149,7 @@ class InventoryRepository {
   /// Старые заказы не пострадают: в строках хранится снимок названия и цены.
   /// Возвращает false, если товар лежит в заказе «В работе».
   Future<bool> softDeleteProduct(String id) {
-    final now = DateTime.now();
+    final now = AppClock.now();
     return db.transaction(() async {
       final used =
           await (db.select(db.orderItems).join([
@@ -247,7 +248,7 @@ class InventoryRepository {
           ),
         ]);
       }
-      final now = DateTime.now();
+      final now = AppClock.now();
 
       await db
           .into(db.stockMovements)

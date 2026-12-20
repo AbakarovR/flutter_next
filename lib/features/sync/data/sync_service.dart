@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart' show Variable;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show PostgrestException, SupabaseClient;
-
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/app_clock.dart';
 import '../../../core/utils/error_log.dart';
@@ -246,17 +246,7 @@ class SyncService {
     if (localHasData) await _enqueueAll();
   }
 
-  Future<void> _enqueueAll() => db.transaction(() async {
-    for (final table in _tables) {
-      await db.customStatement(
-        'INSERT OR REPLACE INTO sync_outbox '
-        '(table_name, record_id, operation, change_version) '
-        "SELECT '${table.name}', id, 'upsert', "
-        '(SELECT version FROM sync_clock WHERE id = 1) '
-        'FROM ${table.name}',
-      );
-    }
-  });
+  Future<void> _enqueueAll() => db.transaction(db.requeueAllForSync);
 
   // ───────────── Отправка ─────────────
 
@@ -420,7 +410,7 @@ class SyncService {
 
   /// Возвращает (применено, пропущено).
   Future<(int, int)> _pull(String workspaceId) async {
-    var cursor = int.tryParse(await _state('cursor') ?? '0') ?? 0;
+    final cursor = int.tryParse(await _state('cursor') ?? '0') ?? 0;
     var after = cursor > _margin ? cursor - _margin : 0;
     var applied = 0;
     var skipped = 0;
@@ -445,31 +435,10 @@ class SyncService {
         ];
         if (rows.isEmpty) break;
 
-        var maxSeq = after;
-        final page = await db.applyRemoteChanges(() async {
-          var ok = 0;
-          var bad = 0;
-          for (final r in rows) {
-            final seq = (r['seq'] as num).toInt();
-            if (seq > maxSeq) maxSeq = seq;
-            try {
-              final data = Map<String, dynamic>.from(r['data'] as Map);
-              if (await _applyRow(r['tbl'] as String, data, touched)) ok++;
-            } catch (error, stack) {
-              bad++;
-              await ErrorLog.write(error, stack);
-            }
-          }
-          if (maxSeq > cursor) {
-            await _setState('cursor', '$maxSeq');
-            cursor = maxSeq;
-          }
-          return (ok, bad);
-        });
-        applied += page.$1;
-        skipped += page.$2;
-
-        after = maxSeq;
+        final page = await applyPage(rows, touched);
+        applied += page.applied;
+        skipped += page.skipped;
+        if (page.maxSeq > after) after = page.maxSeq;
         if (rows.length < _pageSize) break;
       }
     } finally {
@@ -485,11 +454,45 @@ class SyncService {
     }
 
     // Экраны подписаны на таблицы: сообщаем им, что данные изменились.
-    db.markTablesUpdated(
-      db.allTables.where((t) => touched.contains(t.actualTableName)),
-    );
+    _notify(touched);
     return (applied, skipped);
   }
+
+  /// Применяет страницу изменений с сервера одной транзакцией и сдвигает
+  /// курсор. Если [touched] не передан, сам уведомляет экраны об изменениях.
+  @visibleForTesting
+  Future<({int applied, int skipped, int maxSeq})> applyPage(
+    List<Map<String, dynamic>> rows, [
+    Set<String>? touched,
+  ]) async {
+    final tables = touched ?? <String>{};
+    var maxSeq = 0;
+    var ok = 0;
+    var bad = 0;
+
+    await db.applyRemoteChanges(() async {
+      for (final r in rows) {
+        final seq = (r['seq'] as num).toInt();
+        if (seq > maxSeq) maxSeq = seq;
+        try {
+          final data = Map<String, dynamic>.from(r['data'] as Map);
+          if (await _applyRow(r['tbl'] as String, data, tables)) ok++;
+        } catch (error, stack) {
+          bad++;
+          await ErrorLog.write(error, stack);
+        }
+      }
+      final cursor = int.tryParse(await _state('cursor') ?? '0') ?? 0;
+      if (maxSeq > cursor) await _setState('cursor', '$maxSeq');
+    });
+
+    if (touched == null) _notify(tables);
+    return (applied: ok, skipped: bad, maxSeq: maxSeq);
+  }
+
+  void _notify(Set<String> touched) => db.markTablesUpdated(
+    db.allTables.where((t) => touched.contains(t.actualTableName)),
+  );
 
   Future<bool> _applyRow(
     String tableName,
@@ -509,21 +512,27 @@ class SyncService {
     final pendingOp = await _outboxOp(spec.name, id);
     if (pendingOp == 'delete') return false;
 
+    final local = await _localRow(spec.name, id);
+
     if (spec.name == 'stock_movements') {
-      await _insertLocal(spec, remote, ignoreExisting: true);
+      // Движения неизменяемы: если запись уже есть, добавлять нечего.
       await _dropOutbox(spec.name, id);
+      if (local != null) return false;
+      await _insertLocal(spec, remote, ignoreExisting: true);
       touched.add(spec.name);
       return true;
     }
 
-    final localUpdated = await _localUpdatedAt(spec.name, id);
+    final localUpdated = local?['updated_at'] as int?;
     final remoteStock = remote['stock_milli'] as int?;
+    final stock = (spec.name == 'products' && remoteStock != null)
+        ? remoteStock + await _pendingStock(id)
+        : null;
 
-    if (localUpdated != null && localUpdated > remoteUpdated) {
+    if (local != null && localUpdated != null && localUpdated > remoteUpdated) {
       // Локальная версия новее и сама уйдёт на сервер. Остаток при этом
       // всё равно берём с сервера: его считают движения.
-      if (spec.name == 'products' && remoteStock != null) {
-        final stock = remoteStock + await _pendingStock(id);
+      if (stock != null && local['stock_milli'] != stock) {
         await db.customStatement(
           'UPDATE products SET stock_milli = ? WHERE id = ?',
           [stock, id],
@@ -533,12 +542,23 @@ class SyncService {
       return false;
     }
 
-    if (spec.name == 'products' && remoteStock != null) {
-      remote['stock_milli'] = remoteStock + await _pendingStock(id);
+    if (stock != null) remote['stock_milli'] = stock;
+
+    // Уже совпадает с локальной записью и нет неотправленных правок.
+    if (local != null && pendingOp == null && _sameAsLocal(local, remote)) {
+      return false;
     }
+
     await _insertLocal(spec, remote);
     await _dropOutbox(spec.name, id);
     touched.add(spec.name);
+    return true;
+  }
+
+  bool _sameAsLocal(Map<String, Object?> local, Map<String, Object?> remote) {
+    for (final entry in remote.entries) {
+      if (local[entry.key] != entry.value) return false;
+    }
     return true;
   }
 
@@ -602,14 +622,14 @@ class SyncService {
     [table, id],
   );
 
-  Future<int?> _localUpdatedAt(String table, String id) async {
+  Future<Map<String, Object?>?> _localRow(String table, String id) async {
     final rows = await db
         .customSelect(
-          'SELECT updated_at FROM $table WHERE id = ?',
+          'SELECT * FROM $table WHERE id = ?',
           variables: [Variable.withString(id)],
         )
         .get();
-    return rows.isEmpty ? null : rows.first.read<int>('updated_at');
+    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first.data);
   }
 
   /// Сумма движений товара, ещё не принятых сервером.

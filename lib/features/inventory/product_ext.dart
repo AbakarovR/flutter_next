@@ -150,8 +150,13 @@ extension ProductX on Product {
   bool get needsAttention => isOut || isLow;
 
   /// Слово статуса: понятно даже без цвета.
-  String get statusText =>
-      isOut ? 'Нет в наличии' : (isLow ? 'Заканчивается' : 'В наличии');
+  /// Минус возможен после синхронизации: два устройства продали последний
+  /// товар. Его нужно проверить руками.
+  bool get isNegative => stockMilli < 0;
+
+  String get statusText => isNegative
+      ? 'Проверьте остаток'
+      : (isOut ? 'Нет в наличии' : (isLow ? 'Заканчивается' : 'В наличии'));
 
   Color get statusColor => isOut
       ? CupertinoColors.systemRed
@@ -161,7 +166,8 @@ extension ProductX on Product {
   Color? get stockColor => needsAttention ? statusColor : null;
 
   /// Сколько стоит остаток по закупочной цене (в копейках).
-  int get valueKopecks => stockMilli * costKopecks ~/ 1000;
+  int get valueKopecks =>
+      stockMilli <= 0 ? 0 : stockMilli * costKopecks ~/ 1000;
 
   /// Заполненность полоски от 0 до 1. Полная полоска = в 3 раза больше порога.
   /// Если порог не задан, полоска не нужна, и возвращаем null.

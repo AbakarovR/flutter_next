@@ -160,6 +160,19 @@ class BackupService {
       // Копия заменяет всё состояние: старая очередь относится к данным,
       // которых больше нет.
       await db.customStatement('DELETE FROM sync_outbox');
+
+      // Если устройство подключено к облаку: читаем облако с начала и заново
+      // отправляем всё восстановленное. Побеждает более новая версия
+      // каждой записи, поэтому ничего не теряется.
+      final bound = await db
+          .customSelect("SELECT 1 FROM sync_state WHERE key = 'workspace_id'")
+          .get();
+      if (bound.isNotEmpty) {
+        await db.customStatement(
+          "UPDATE sync_state SET value = '0' WHERE key = 'cursor'",
+        );
+        await db.requeueAllForSync();
+      }
     });
     _previousSnapshot = snapshot;
   }

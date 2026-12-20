@@ -21,6 +21,7 @@ import '../../payments/providers.dart';
 import '../../payments/ui/order_payments_section.dart';
 import '../../payments/ui/payment_dialogs.dart';
 import '../../documents/ui/order_document_actions.dart';
+import '../../sync/providers.dart';
 
 /// Строка «название слева, сумма справа» для блока итогов.
 Widget _sumRow(String title, int kopecks) => CupertinoListTile(
@@ -336,6 +337,10 @@ class OrderDetailsPage extends ConsumerWidget {
     WidgetRef ref,
     OrdersRepository repo,
   ) async {
+    // Подтягиваем свежие остатки из облака (если есть связь), чтобы не
+    // продать то, что уже продали на другом устройстве.
+    await ref.read(syncControllerProvider.notifier).refreshBeforeSale();
+    if (!context.mounted) return;
     final short = await repo.shortages(orderId);
     if (!context.mounted) return;
     if (short.isNotEmpty) {

@@ -12,6 +12,8 @@ import '../data/backup_service.dart';
 import '../data/backup_storage.dart';
 import '../providers.dart';
 import 'password_dialog.dart';
+import '../../../core/database/database_provider.dart';
+import '../../sync/data/sync_service.dart';
 
 class BackupPage extends ConsumerStatefulWidget {
   const BackupPage({super.key});
@@ -201,13 +203,21 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
     if (!mounted) return;
 
+    final synced =
+        await SyncService.boundWorkspace(ref.read(databaseProvider)) != null;
+    if (!mounted) return;
+
     final confirmed = await confirm(
       context,
       'Заменить текущие данные?',
       'Из файла будут восстановлены клиенты: ${summary.clients}, '
           'автомобили: ${summary.vehicles}, товары: ${summary.products}, '
           'заказы: ${summary.orders}. Текущая база будет заменена. '
-          'Перед заменой приложение само сохранит снимок текущих данных.',
+          'Перед заменой приложение само сохранит снимок текущих данных.'
+          '${synced ? '\n\nУстройство подключено к облаку: после '
+                    'восстановления данные сольются с облаком, побеждает более '
+                    'новая версия каждой записи. Облако к состоянию копии не '
+                    'откатится.' : ''}',
       action: 'Восстановить',
       destructive: true,
     );

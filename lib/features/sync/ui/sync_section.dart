@@ -82,13 +82,13 @@ class _SyncSectionState extends ConsumerState<SyncSection> {
     if (workshop == null) return const SizedBox.shrink();
     final status = ref.watch(syncControllerProvider);
     final pending = ref.watch(pendingSyncCountProvider).value ?? 0;
+    final realtime = ref.watch(realtimeSyncProvider);
 
     return LiquidSection(
       header: const Text('Обмен данными'),
       footer: const Text(
-        'Синхронизация идёт сама: при запуске и раз в 2 минуты. Без '
-        'интернета приложение работает как обычно, изменения отправятся '
-        'позже.',
+        'Изменения отправляются сразу, а чужие приходят через 1-3 секунды. '
+        'Без интернета приложение работает как обычно, всё отправится позже.',
       ),
       children: [
         CupertinoListTile(
@@ -98,6 +98,14 @@ class _SyncSectionState extends ConsumerState<SyncSection> {
           ),
           subtitle: Text(_subtitle(status, pending), maxLines: 6),
           onTap: status.running ? null : _sync,
+        ),
+        CupertinoListTile(
+          leading: const Icon(CupertinoIcons.bolt),
+          title: const Text('Мгновенные оповещения'),
+          subtitle: ValueListenableBuilder<String>(
+            valueListenable: realtime.state,
+            builder: (_, value, _) => Text(value, maxLines: 3),
+          ),
         ),
       ],
     );

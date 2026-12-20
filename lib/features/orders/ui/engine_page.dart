@@ -4,15 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
-import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../../inventory/providers.dart';
 import '../../inventory/product_ext.dart';
 import '../data/engine_extras.dart';
+import '../data/engine_calc.dart';
 import '../data/kit_extras.dart';
 import '../data/work_extras.dart';
 import '../providers.dart';
 import '../ui/order_widgets.dart';
+import 'engine_widgets.dart';
 
 /// Выбранный фильтр: вариант (0 масляный, 1 воздушный, 2 салонный, -1 другой),
 /// товар со склада и цена работы по его замене.
@@ -64,7 +65,6 @@ class EnginePage extends ConsumerStatefulWidget {
 }
 
 class _EnginePageState extends ConsumerState<EnginePage> {
-  static const _decimal = TextInputType.numberWithOptions(decimal: true);
   static const _litres = ['3', '3,5', '4', '4,5', '5', '6'];
   static final _oilKey = Object();
 
@@ -110,43 +110,28 @@ class _EnginePageState extends ConsumerState<EnginePage> {
 
   // ───────────── Склад ─────────────
 
+  /// Что выбрано в окне сейчас: масло, фильтры и другие товары.
+  List<EngineUse> get _uses => [
+    if (_withOil && _oil != null)
+      EngineUse(_oilKey, _oil!.id, parseQty(_qty.text)),
+    for (final f in _filters) EngineUse(f, f.product.id, 1000),
+    for (final e in _extras) EngineUse(e, e.product.id, parseQty(e.qty.text)),
+  ];
+
   /// Сколько товара ещё свободно: склад минус заказ минус всё, что выбрано
   /// в этом окне. [except] — строка, которую не считаем (для её собственного
   /// максимума).
-  int _free(Product? p, [Object? except]) {
-    if (p == null) return 0;
-    var used = _inOrder[p.id] ?? 0;
-    if (except != _oilKey && _withOil && _oil?.id == p.id) {
-      used += parseQty(_qty.text);
-    }
-    for (final f in _filters) {
-      if (f != except && f.product.id == p.id) used += 1000;
-    }
-    for (final e in _extras) {
-      if (e != except && e.product.id == p.id) used += parseQty(e.qty.text);
-    }
-    return p.stockMilli - used;
-  }
+  int _free(Product? p, [Object? except]) => p == null
+      ? 0
+      : engineFreeMilli(
+          product: p,
+          inOrderMilli: _inOrder[p.id] ?? 0,
+          uses: _uses,
+          except: except,
+        );
 
   /// Есть ли что взять: литровым достаточно любого остатка, штучным нужна 1 шт.
-  bool _has(Product p) => p.unit == 'л' ? _free(p) > 0 : _free(p) >= 1000;
-
-  Color _leftColor(Product p, int left) => left <= 0
-      ? CupertinoColors.systemRed
-      : (p.minStockMilli > 0 && left <= p.minStockMilli
-            ? CupertinoColors.systemOrange
-            : CupertinoColors.systemGreen);
-
-  /// Подпись «Останется на складе: …».
-  Widget _leftText(Product p, int left, {String extra = ''}) => Text(
-    left < 0
-        ? 'Больше, чем на складе'
-        : 'Останется на складе: ${formatQty(left)} ${p.unit}$extra',
-    style: TextStyle(
-      fontSize: 14,
-      color: left < 0 ? CupertinoColors.systemRed : _leftColor(p, left),
-    ),
-  );
+  bool _has(Product p) => engineHasStock(p.unit, _free(p));
 
   // ───────────── Фильтры ─────────────
 
@@ -438,24 +423,22 @@ class _EnginePageState extends ConsumerState<EnginePage> {
 
   // ───────────── Итог и сохранение ─────────────
 
-  int get _total {
-    var sum = 0;
-    final oil = _oil;
-    if (_withOil && oil != null) {
-      sum += (parseQty(_qty.text) * oil.priceKopecks + 500) ~/ 1000;
-    }
-    for (final f in _filters) {
-      sum += f.product.priceKopecks;
-      if (!_workTitles.contains(_filterTitle(f))) {
-        sum += parseMoney(f.price.text);
-      }
-    }
-    for (final e in _extras) {
-      sum += (parseQty(e.qty.text) * e.product.priceKopecks + 500) ~/ 1000;
-    }
-    return sum;
-  }
-
+  int get _total => engineTotalKopecks(
+    oilQtyMilli: _withOil && _oil != null ? parseQty(_qty.text) : 0,
+    oilPriceKopecks: _oil?.priceKopecks ?? 0,
+    filters: [
+      for (final f in _filters)
+        (
+          productPrice: f.product.priceKopecks,
+          workPrice: parseMoney(f.price.text),
+          workInOrder: _workTitles.contains(_filterTitle(f)),
+        ),
+    ],
+    extras: [
+      for (final e in _extras)
+        (qtyMilli: parseQty(e.qty.text), priceKopecks: e.product.priceKopecks),
+    ],
+  );
   Future<void> _save() async {
     final oil = _withOil ? _oil : null;
     final oilQty = parseQty(_qty.text);
@@ -497,26 +480,14 @@ class _EnginePageState extends ConsumerState<EnginePage> {
     }
 
     // Общая проверка склада: сколько всего хотим взять по каждому товару.
-    final uses = <String, int>{};
-    void use(Product p, int q) => uses[p.id] = (uses[p.id] ?? 0) + q;
-    if (oil != null) use(oil, oilQty);
-    for (final f in _filters) {
-      use(f.product, 1000);
-    }
-    for (final e in _extras) {
-      use(e.product, parseQty(e.qty.text));
-    }
-    for (final entry in uses.entries) {
-      final p = _products.firstWhere((x) => x.id == entry.key);
-      final free = p.stockMilli - (_inOrder[p.id] ?? 0);
-      if (entry.value > free) {
-        setState(
-          () => _error = free <= 0
-              ? '«${p.name}» на складе больше нет'
-              : '«${p.name}»: доступно только ${formatQty(free)} ${p.unit}',
-        );
-        return;
-      }
+    final stockError = engineStockError(
+      uses: _uses,
+      products: _products,
+      inOrder: _inOrder,
+    );
+    if (stockError != null) {
+      setState(() => _error = stockError);
+      return;
     }
 
     // Работа без цены не добавляется, дубли работ тоже.
@@ -540,293 +511,154 @@ class _EnginePageState extends ConsumerState<EnginePage> {
     if (mounted) Navigator.pop(context, true);
   }
 
-  // ───────────── Мелкие виджеты ─────────────
+  // ───────────── Блоки экрана ─────────────
 
-  /// Круглая кнопка «+» или «−». Если [onTap] == null, она серая и неактивна.
-  Widget _round(IconData icon, VoidCallback? onTap, {bool minus = false}) {
-    final primary = CupertinoTheme.of(context).primaryColor;
-    final active = onTap != null;
-    final box = Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: active && !minus ? softGradient(primary) : null,
-        color: !active
-            ? CupertinoColors.systemGrey5.resolveFrom(context)
-            : (minus ? CupertinoColors.systemRed.withAlpha(30) : null),
-      ),
-      child: Icon(
-        icon,
-        size: 20,
-        color: !active
-            ? CupertinoColors.systemGrey3.resolveFrom(context)
-            : (minus ? CupertinoColors.systemRed : CupertinoColors.white),
-      ),
-    );
-    return active ? Pressable(onTap: onTap, child: box) : box;
-  }
+  /// Замена масла: переключатель, выбор масла и литраж.
+  Widget _oilSection() {
+    final oil = _oil;
+    final oilStep = oil?.unit == 'шт' ? 1000 : 500;
 
-  void _set(TextEditingController c, int milli) =>
-      c.text = milli <= 0 ? '' : formatQty(milli);
-
-  /// «[−] 4,5 [+]»: шаг [step], выше [max] подняться нельзя.
-  Widget _qtyControl(
-    TextEditingController c,
-    int step,
-    int Function() max, {
-    double width = 84,
-  }) => ListenableBuilder(
-    listenable: c,
-    builder: (_, _) {
-      final q = parseQty(c.text);
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _round(
-            CupertinoIcons.minus,
-            q > 0 ? () => _set(c, q - step < 0 ? 0 : q - step) : null,
-            minus: true,
+    return LiquidSection(
+      header: const Text('Замена масла'),
+      footer: _withOil
+          ? ListenableBuilder(
+              listenable: _qty,
+              builder: (_, _) {
+                final o = _oil;
+                if (o == null) {
+                  return const Text(
+                    'Выберите масло. Закончившееся выбрать нельзя.',
+                  );
+                }
+                final inOrder = _inOrder[o.id] ?? 0;
+                final extra = [
+                  if (inOrder > 0)
+                    ' · в заказе уже ${formatQty(inOrder)} ${o.unit}',
+                  if (_lastQty != null)
+                    ' · в прошлый раз ${formatQty(_lastQty!)} ${o.unit}',
+                ].join();
+                return EngineLeftText(o, _free(o), extra: extra);
+              },
+            )
+          : const Text('Масло не добавится: меняете только фильтры.'),
+      children: [
+        CupertinoListTile(
+          title: const Text('Менять масло'),
+          trailing: CupertinoSwitch(
+            value: _withOil,
+            onChanged: (v) => setState(() => _withOil = v),
           ),
-          SizedBox(
-            width: width,
-            child: CupertinoTextField(
-              controller: c,
-              placeholder: '0',
-              textAlign: TextAlign.center,
-              decoration: null,
-              keyboardType: _decimal,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-          ),
-          _round(
-            CupertinoIcons.add,
-            q + step <= max() ? () => _set(c, q + step) : null,
-          ),
-        ],
-      );
-    },
-  );
-
-  /// Поле цены работы или пометка «уже в заказе».
-  Widget _priceField(String title, TextEditingController c) =>
-      _workTitles.contains(title)
-      ? const Text(
-          'уже в заказе',
-          style: TextStyle(color: CupertinoColors.systemGrey),
-        )
-      : SizedBox(
-          width: 110,
-          child: CupertinoTextField(
-            controller: c,
-            placeholder: 'Цена',
-            suffix: const Padding(
-              padding: EdgeInsets.only(right: 4),
+        ),
+        if (_withOil) ...[
+          CupertinoListTile(
+            title: const Text('Масло'),
+            additionalInfo: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
               child: Text(
-                '₽',
-                style: TextStyle(color: CupertinoColors.systemGrey),
+                oil?.name ?? 'Выбрать',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: oil == null
+                    ? const TextStyle(color: CupertinoColors.systemBlue)
+                    : null,
               ),
             ),
-            textAlign: TextAlign.right,
-            decoration: null,
-            keyboardType: _decimal,
+            trailing: const CupertinoListTileChevron(),
+            onTap: _pickOil,
           ),
-        );
-
-  /// Капсула «Масляный | Воздушный | Салонный» на всю ширину.
-  Widget _variantBar() {
-    final primary = CupertinoTheme.of(context).primaryColor;
-    final track = CupertinoColors.tertiarySystemFill.resolveFrom(context);
-    final text = CupertinoColors.label.resolveFrom(context);
-    final line = CupertinoColors.separator.resolveFrom(context);
-    final n = _variants.length;
-    bool on(int i) => _filters.any((f) => f.variant == i);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: track,
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: Row(
-          children: [
-            for (var i = 0; i < n; i++)
-              Expanded(
-                child: Stack(
-                  alignment: Alignment.center,
+          Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
                   children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _toggleVariant(i),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: on(i) ? primary : CupertinoColors.transparent,
-                          borderRadius: BorderRadius.circular(19),
-                          boxShadow: on(i)
-                              ? [
-                                  BoxShadow(
-                                    color: primary.withAlpha(80),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ]
-                              : const [],
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 200),
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: on(i)
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: on(i) ? CupertinoColors.white : text,
-                              ),
-                              child: Text(
-                                _variants[i].$1,
-                                maxLines: 1,
-                                softWrap: false,
-                              ),
-                            ),
-                          ),
-                        ),
+                    Expanded(
+                      child: Text(
+                        oil?.unit == 'шт' ? 'Количество, шт' : 'Литров',
                       ),
                     ),
-                    if (i < n - 1)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: IgnorePointer(
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 200),
-                            opacity: (on(i) || on(i + 1)) ? 0 : 1,
-                            child: Container(width: 1, height: 18, color: line),
-                          ),
-                        ),
-                      ),
+                    EngineQtyControl(
+                      controller: _qty,
+                      step: oilStep,
+                      max: () => _free(oil, _oilKey),
+                      width: 60,
+                    ),
                   ],
                 ),
               ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Строка фильтра: название, остаток, «−» и цена работы.
-  Widget _filterTile(_FilterRow f) {
-    final title = _filterTitle(f);
-    return Padding(
-      key: ObjectKey(f),
-      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _changeFilter(f),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        f.product.name,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 2),
-                      _leftText(f.product, _free(f.product)),
-                    ],
-                  ),
-                ),
-              ),
-              _round(
-                CupertinoIcons.minus,
-                () => setState(() => _filters.remove(f)),
-                minus: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: CupertinoColors.systemGrey,
-                  ),
-                ),
-              ),
-              _priceField(title, f.price),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Строка другого товара: название, остаток, количество, удаление.
-  Widget _extraTile(_ExtraRow e) {
-    final step = 1000; // жидкости и штучные: шаг 1
-    return Padding(
-      key: ObjectKey(e),
-      padding: const EdgeInsets.fromLTRB(8, 10, 12, 10),
-      child: Row(
-        children: [
-          CupertinoButton(
-            padding: const EdgeInsets.all(6),
-            minimumSize: Size.zero,
-            onPressed: () => setState(() => _extras.remove(e)),
-            child: const Icon(
-              CupertinoIcons.minus_circle_fill,
-              color: CupertinoColors.systemRed,
-              size: 22,
-            ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  e.product.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
+              if (oil?.unit != 'шт')
                 ListenableBuilder(
-                  listenable: e.qty,
-                  builder: (_, _) => _leftText(e.product, _free(e.product)),
+                  listenable: _qty,
+                  builder: (_, _) {
+                    final free = _free(oil, _oilKey);
+                    final shown = _litres
+                        .where((s) => parseQty(s) <= free)
+                        .toList();
+                    return shown.isEmpty
+                        ? const SizedBox.shrink()
+                        : QuickChips(
+                            shown,
+                            (s) => _qty.text = s,
+                            selected: {_qty.text},
+                          );
+                  },
                 ),
-              ],
-            ),
+            ],
           ),
-          _qtyControl(e.qty, step, () => _free(e.product, e), width: 56),
         ],
-      ),
+      ],
     );
   }
 
-  /// Строка-кнопка «+ …» в конце блока.
-  Widget _addTile(String label, VoidCallback onTap) {
-    final primary = CupertinoTheme.of(context).primaryColor;
-    return CupertinoListTile(
-      leading: Icon(CupertinoIcons.add_circled_solid, color: primary),
-      title: Text(
-        label,
-        style: TextStyle(color: primary, fontWeight: FontWeight.w600),
+  /// Замена фильтра: виды, выбранные фильтры и «Другой фильтр».
+  Widget _filterSection() => LiquidSection(
+    header: const Text('Замена фильтра'),
+    footer: const Text(
+      'Нажмите на вид фильтра и выберите товар со склада. У каждого своя работа и цена.',
+    ),
+    children: [
+      EngineVariantBar(
+        labels: [for (final v in _variants) v.$1],
+        isOn: (i) => _filters.any((f) => f.variant == i),
+        onToggle: _toggleVariant,
       ),
-      onTap: onTap,
-    );
-  }
+      for (final f in _filters)
+        EngineFilterTile(
+          key: ObjectKey(f),
+          title: _filterTitle(f),
+          product: f.product,
+          left: _free(f.product),
+          workInOrder: _workTitles.contains(_filterTitle(f)),
+          priceController: f.price,
+          onChange: () => _changeFilter(f),
+          onRemove: () => setState(() => _filters.remove(f)),
+        ),
+      EngineAddTile('Другой фильтр', _addOtherFilter),
+    ],
+  );
+
+  /// Другие товары со склада.
+  Widget _extraSection() => LiquidSection(
+    header: const Text('Другие товары'),
+    footer: const Text(
+      'Жидкости и прочее со склада. Спишутся при проведении заказа.',
+    ),
+    children: [
+      for (final e in _extras)
+        EngineExtraTile(
+          key: ObjectKey(e),
+          product: e.product,
+          qty: e.qty,
+          left: () => _free(e.product),
+          max: () => _free(e.product, e),
+          onRemove: () => setState(() => _extras.remove(e)),
+        ),
+      EngineAddTile('Добавить товар', _addExtra),
+    ],
+  );
 
   // ───────────── Экран ─────────────
 
@@ -835,8 +667,6 @@ class _EnginePageState extends ConsumerState<EnginePage> {
     if (!_ready) {
       return const AppPage(title: 'Двигатель', children: [Loading()]);
     }
-    final oil = _oil;
-    final oilStep = oil?.unit == 'шт' ? 1000 : 500;
     final merged = Listenable.merge([
       _qty,
       for (final f in _filters) f.price,
@@ -848,125 +678,9 @@ class _EnginePageState extends ConsumerState<EnginePage> {
       onSave: _save,
       error: _error,
       children: [
-        // ── Замена масла ──
-        LiquidSection(
-          header: const Text('Замена масла'),
-          footer: _withOil
-              ? ListenableBuilder(
-                  listenable: _qty,
-                  builder: (_, _) {
-                    final o = _oil;
-                    if (o == null) {
-                      return const Text(
-                        'Выберите масло. Закончившееся выбрать нельзя.',
-                      );
-                    }
-                    final inOrder = _inOrder[o.id] ?? 0;
-                    final extra = [
-                      if (inOrder > 0)
-                        ' · в заказе уже ${formatQty(inOrder)} ${o.unit}',
-                      if (_lastQty != null)
-                        ' · в прошлый раз ${formatQty(_lastQty!)} ${o.unit}',
-                    ].join();
-                    return _leftText(o, _free(o), extra: extra);
-                  },
-                )
-              : const Text('Масло не добавится: меняете только фильтры.'),
-          children: [
-            CupertinoListTile(
-              title: const Text('Менять масло'),
-              trailing: CupertinoSwitch(
-                value: _withOil,
-                onChanged: (v) => setState(() => _withOil = v),
-              ),
-            ),
-            if (_withOil) ...[
-              CupertinoListTile(
-                title: const Text('Масло'),
-                additionalInfo: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 200),
-                  child: Text(
-                    oil?.name ?? 'Выбрать',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: oil == null
-                        ? const TextStyle(color: CupertinoColors.systemBlue)
-                        : null,
-                  ),
-                ),
-                trailing: const CupertinoListTileChevron(),
-                onTap: _pickOil,
-              ),
-              Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            oil?.unit == 'шт' ? 'Количество, шт' : 'Литров',
-                          ),
-                        ),
-                        _qtyControl(
-                          _qty,
-                          oilStep,
-                          () => _free(oil, _oilKey),
-                          width: 60,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (oil?.unit != 'шт')
-                    ListenableBuilder(
-                      listenable: _qty,
-                      builder: (_, _) {
-                        final free = _free(oil, _oilKey);
-                        final shown = _litres
-                            .where((s) => parseQty(s) <= free)
-                            .toList();
-                        return shown.isEmpty
-                            ? const SizedBox.shrink()
-                            : QuickChips(
-                                shown,
-                                (s) => _qty.text = s,
-                                selected: {_qty.text},
-                              );
-                      },
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
-
-        // ── Замена фильтра ──
-        LiquidSection(
-          header: const Text('Замена фильтра'),
-          footer: const Text(
-            'Нажмите на вид фильтра и выберите товар со склада. У каждого своя работа и цена.',
-          ),
-          children: [
-            _variantBar(),
-            for (final f in _filters) _filterTile(f),
-            _addTile('Другой фильтр', _addOtherFilter),
-          ],
-        ),
-
-        // ── Другие товары ──
-        LiquidSection(
-          header: const Text('Другие товары'),
-          footer: const Text(
-            'Жидкости и прочее со склада. Спишутся при проведении заказа.',
-          ),
-          children: [
-            for (final e in _extras) _extraTile(e),
-            _addTile('Добавить товар', _addExtra),
-          ],
-        ),
+        _oilSection(),
+        _filterSection(),
+        _extraSection(),
 
         // ── Итог ──
         ListenableBuilder(

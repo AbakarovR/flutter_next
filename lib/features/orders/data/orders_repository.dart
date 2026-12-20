@@ -152,7 +152,7 @@ class OrdersRepository {
     await (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
       OrdersCompanion(
         totalKopecks: Value(total),
-        updatedAt: Value(DateTime.now()),
+        updatedAt: Value(AppClock.now()),
       ),
     );
   }
@@ -191,7 +191,7 @@ class OrdersRepository {
         )..where((i) => i.id.equals(existing.id))).write(
           OrderItemsCompanion(
             qtyMilli: Value(existing.qtyMilli + qtyMilli),
-            updatedAt: Value(DateTime.now()),
+            updatedAt: Value(AppClock.now()),
           ),
         );
       } else {
@@ -258,7 +258,7 @@ class OrdersRepository {
         title: Value(title.trim()),
         qtyMilli: Value(qtyMilli),
         priceKopecks: Value(priceKopecks),
-        updatedAt: Value(DateTime.now()),
+        updatedAt: Value(AppClock.now()),
       ),
     );
     await _recalc(item.orderId);
@@ -266,7 +266,7 @@ class OrdersRepository {
 
   Future<void> removeItem(OrderItem item) => db.transaction(() async {
     await _requireDraft(item.orderId);
-    final now = DateTime.now();
+    final now = AppClock.now();
     await (db.update(db.orderItems)..where((i) => i.id.equals(item.id))).write(
       OrderItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
     );
@@ -280,7 +280,7 @@ class OrdersRepository {
     return db.transaction(() async {
       await _requireDraft(orderId);
       await (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
-        OrdersCompanion(mileage: Value(km), updatedAt: Value(DateTime.now())),
+        OrdersCompanion(mileage: Value(km), updatedAt: Value(AppClock.now())),
       );
     });
   }
@@ -389,7 +389,7 @@ class OrdersRepository {
       );
     }
 
-    final completedAt = DateTime.now();
+    final completedAt = AppClock.now();
     await (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
       OrdersCompanion(
         status: const Value(OrderStatus.completed),
@@ -407,7 +407,7 @@ class OrdersRepository {
       await (db.update(db.vehicles)..where((t) => t.id.equals(v.id))).write(
         VehiclesCompanion(
           mileage: Value(order.mileage),
-          updatedAt: Value(DateTime.now()),
+          updatedAt: Value(AppClock.now()),
         ),
       );
     }
@@ -445,7 +445,7 @@ class OrdersRepository {
       OrdersCompanion(
         status: const Value(OrderStatus.draft),
         completedAt: const Value(null),
-        updatedAt: Value(DateTime.now()),
+        updatedAt: Value(AppClock.now()),
       ),
     );
   });

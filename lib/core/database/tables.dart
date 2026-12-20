@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
+import '../utils/app_clock.dart';
 
 const _uuid = Uuid();
 
@@ -55,11 +56,11 @@ mixin SyncColumns on Table {
   TextColumn get id => text().clientDefault(newId)();
 
   DateTimeColumn get createdAt =>
-      dateTime().clientDefault(() => DateTime.now())();
+      dateTime().clientDefault(() => AppClock.now())();
 
   /// Время последнего изменения. Обновлять вручную при каждом изменении!
   DateTimeColumn get updatedAt =>
-      dateTime().clientDefault(() => DateTime.now())();
+      dateTime().clientDefault(() => AppClock.now())();
 
   /// null = запись живая. Если дата есть, запись удалена.
   DateTimeColumn get deletedAt => dateTime().nullable()();

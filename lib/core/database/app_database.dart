@@ -251,6 +251,30 @@ class AppDatabase extends _$AppDatabase {
         }
       });
 
+  /// Ставит все записи в очередь отправки: при первой привязке к облаку и
+  /// после восстановления копии, когда синхронизация включена.
+  Future<void> requeueAllForSync() async {
+    const tables = [
+      'clients',
+      'vehicles',
+      'products',
+      'orders',
+      'order_items',
+      'stock_movements',
+      'payments',
+      'sales',
+      'expenses',
+    ];
+    for (final table in tables) {
+      await customStatement(
+        'INSERT OR REPLACE INTO sync_outbox '
+        '(table_name, record_id, operation, change_version) '
+        "SELECT '$table', id, 'upsert', "
+        '(SELECT version FROM sync_clock WHERE id = 1) FROM $table',
+      );
+    }
+  }
+
   /// Заказы, проведённые до появления учёта оплат, считаем оплаченными
   /// полностью: иначе вся прежняя история стала бы долгами. Id оплаты
   /// выводится из id заказа, поэтому повторный вызов и вызов на другом

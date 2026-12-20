@@ -47,7 +47,11 @@ void main() {
     await db
         .into(db.orders)
         .insert(
-          OrdersCompanion.insert(clientId: 'c1', vehicleId: 'v1', mileage: 1000),
+          OrdersCompanion.insert(
+            clientId: 'c1',
+            vehicleId: 'v1',
+            mileage: 1000,
+          ),
         );
 
     final repo = OrdersRepository(db, InventoryRepository(db));

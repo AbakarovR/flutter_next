@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-
+import '../../../core/utils/app_clock.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/plate.dart';
 
@@ -90,7 +90,7 @@ class ClientsRepository {
         name: Value(name.trim()),
         phone: Value(_nullIfEmpty(phone)),
         note: Value(_nullIfEmpty(note)),
-        updatedAt: Value(DateTime.now()), // правило №2: всегда обновляем
+        updatedAt: Value(AppClock.now()), // правило №2: всегда обновляем
       ),
     );
   }
@@ -98,7 +98,7 @@ class ClientsRepository {
   /// Мягкое удаление клиента вместе с его авто. Возвращает false, если у
   /// клиента есть заказы «В работе»: сначала их нужно провести или удалить.
   Future<bool> softDeleteClient(String id) {
-    final now = DateTime.now();
+    final now = AppClock.now();
     return db.transaction(() async {
       final open =
           await (db.select(db.orders)
@@ -166,7 +166,7 @@ class ClientsRepository {
         year: Value(year),
         vin: Value(_nullIfEmpty(vin?.toUpperCase())),
         mileage: Value(mileage),
-        updatedAt: Value(DateTime.now()),
+        updatedAt: Value(AppClock.now()),
       ),
     );
   }
@@ -191,7 +191,7 @@ class ClientsRepository {
 
   /// Возвращает false, если у авто есть заказ «В работе».
   Future<bool> softDeleteVehicle(String id) {
-    final now = DateTime.now();
+    final now = AppClock.now();
     return db.transaction(() async {
       final open =
           await (db.select(db.orders)
