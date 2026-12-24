@@ -64,7 +64,7 @@ class PaymentsRepository {
           .watch();
 
   /// Все неоплаченные проведённые заказы, самые старые долги первыми.
-  Stream<List<DebtItem>> watchDebts() {
+  Stream<List<DebtItem>> watchDebts({bool overpaid = false}) {
     const paidSql =
         'COALESCE((SELECT SUM(p.amount_kopecks) FROM payments p '
         'WHERE p.order_id = o.id AND p.deleted_at IS NULL), 0)';
@@ -79,7 +79,7 @@ class PaymentsRepository {
       JOIN clients c ON c.id = o.client_id
       JOIN vehicles v ON v.id = o.vehicle_id
       WHERE o.status = 'completed' AND o.deleted_at IS NULL
-        AND o.total_kopecks > $paidSql
+      AND o.total_kopecks ${overpaid ? '<' : '>'} $paidSql
       ORDER BY o.completed_at ASC
       ''',
           readsFrom: {db.orders, db.payments, db.clients, db.vehicles},

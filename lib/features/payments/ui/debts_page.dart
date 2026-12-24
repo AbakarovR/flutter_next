@@ -16,6 +16,7 @@ class DebtsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final debts = ref.watch(debtsProvider).value;
+    final overpaid = ref.watch(overpaidProvider).value ?? const <DebtItem>[];
     if (debts == null) {
       return const AppPage(title: 'Долги', children: [Loading()]);
     }
@@ -93,6 +94,22 @@ class DebtsPage extends ConsumerWidget {
               ],
             ),
         ],
+        if (overpaid.isNotEmpty)
+          LiquidSection(
+            header: const Text('Переплаты: проверьте двойную оплату'),
+            children: [
+              for (final d in overpaid)
+                CupertinoListTile(
+                  title: Text('${d.clientName} · ${d.plate}'),
+                  additionalInfo: Text(
+                    formatMoney(d.paidKopecks - d.totalKopecks),
+                  ),
+                  trailing: const CupertinoListTileChevron(),
+                  onTap: () =>
+                      openPage(context, OrderDetailsPage(orderId: d.orderId)),
+                ),
+            ],
+          ),
       ],
     );
   }

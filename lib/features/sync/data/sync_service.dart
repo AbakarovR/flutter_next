@@ -268,7 +268,36 @@ class SyncService {
         await _pushDeletes(spec, chunk, stats);
       }
     }
+    // Сверяем только после полной успешной отправки.
+    if (stats.failed == 0) {
+      try {
+        await _reconcile(workspaceId, pending);
+      } on PostgrestException catch (error) {
+        stats.failed++;
+        stats.lastError = 'Сверка заказов: ${describeSyncError(error)}';
+      }
+    }
     return stats;
+  }
+
+  Future<void> _reconcile(String workspaceId, List<SyncChange> pending) async {
+    final pushed = {
+      for (final c in pending)
+        if (c.tableName == 'orders') c.recordId,
+    };
+    final rows = await db
+        .customSelect('SELECT id FROM orders WHERE deleted_at IS NOT NULL')
+        .get();
+    await client.rpc(
+      'reconcile_orders',
+      params: {
+        'p_workspace_id': workspaceId,
+        'p_deleted': [
+          for (final r in rows)
+            if (pushed.contains(r.read<String>('id'))) r.read<String>('id'),
+        ],
+      },
+    );
   }
 
   Iterable<List<SyncChange>> _chunks(List<SyncChange> all) sync* {

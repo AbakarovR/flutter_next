@@ -30,3 +30,7 @@ final paymentsInRangeProvider = StreamProvider.autoDispose
       (ref, r) =>
           ref.watch(paymentsRepositoryProvider).watchBetween(r.from, r.to),
     );
+
+final overpaidProvider = StreamProvider<List<DebtItem>>(
+  (ref) => ref.watch(paymentsRepositoryProvider).watchDebts(overpaid: true),
+);
