@@ -9,6 +9,7 @@ import '../../../core/widgets/ui_kit.dart';
 import '../../inventory/providers.dart';
 import '../../orders/ui/order_widgets.dart';
 import '../providers.dart';
+import '../../sync/providers.dart';
 
 /// Продажа выбранного товара без заказа. Больше остатка продать нельзя.
 class SaleFormPage extends ConsumerStatefulWidget {
@@ -55,6 +56,8 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
       setState(() => _error = 'Количество должно быть больше нуля');
       return;
     }
+    await ref.read(syncControllerProvider.notifier).refreshBeforeSale();
+    if (!mounted) return;
     if (qty > _stock) {
       setState(
         () => _error = 'На складе только ${formatQty(_stock)} ${_p.unit}',
@@ -79,6 +82,7 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(productProvider(_p.id));
     return FormPage(
       title: 'Продажа',
       onSave: _save,

@@ -421,6 +421,7 @@ class SyncService {
     // проверяем целостность в конце.
     await db.customStatement('PRAGMA foreign_keys = OFF');
     try {
+      int? failedSeq;
       while (true) {
         final raw = await client.rpc(
           'pull_changes',
@@ -435,7 +436,8 @@ class SyncService {
         ];
         if (rows.isEmpty) break;
 
-        final page = await applyPage(rows, touched);
+        final page = await applyPage(rows, touched, failedSeq);
+        failedSeq = page.failedSeq;
         applied += page.applied;
         skipped += page.skipped;
         if (page.maxSeq > after) after = page.maxSeq;
@@ -461,11 +463,13 @@ class SyncService {
   /// Применяет страницу изменений с сервера одной транзакцией и сдвигает
   /// курсор. Если [touched] не передан, сам уведомляет экраны об изменениях.
   @visibleForTesting
-  Future<({int applied, int skipped, int maxSeq})> applyPage(
+  Future<({int applied, int skipped, int maxSeq, int? failedSeq})> applyPage(
     List<Map<String, dynamic>> rows, [
     Set<String>? touched,
+    int? failedBefore,
   ]) async {
     final tables = touched ?? <String>{};
+    var failed = failedBefore;
     var maxSeq = 0;
     var ok = 0;
     var bad = 0;
@@ -479,15 +483,19 @@ class SyncService {
           if (await _applyRow(r['tbl'] as String, data, tables)) ok++;
         } catch (error, stack) {
           bad++;
+          if (failed == null || seq < failed!) failed = seq;
           await ErrorLog.write(error, stack);
         }
       }
+      // Не перешагиваем через неприменённую запись: запросим её снова.
+      final stop = failed;
+      final safe = stop == null || maxSeq < stop ? maxSeq : stop - 1;
       final cursor = int.tryParse(await _state('cursor') ?? '0') ?? 0;
-      if (maxSeq > cursor) await _setState('cursor', '$maxSeq');
+      if (safe > cursor) await _setState('cursor', '$safe');
     });
 
     if (touched == null) _notify(tables);
-    return (applied: ok, skipped: bad, maxSeq: maxSeq);
+    return (applied: ok, skipped: bad, maxSeq: maxSeq, failedSeq: failed);
   }
 
   void _notify(Set<String> touched) => db.markTablesUpdated(

@@ -238,7 +238,9 @@ class InventoryRepository {
       }
       final p = await _getProduct(productId);
       final nextStock = p.stockMilli + deltaMilli;
-      if (nextStock < 0) {
+      // Запрещаем только расход в минус. Приход и возврат разрешены всегда,
+      // иначе отрицательный остаток невозможно исправить.
+      if (deltaMilli < 0 && nextStock < 0) {
         throw InsufficientStockException([
           StockShortage(
             productName: p.name,
@@ -266,16 +268,20 @@ class InventoryRepository {
             ),
           );
 
+      // Для отчётов используем средневзвешенную себестоимость остатка.
+      final newCost = kind == MovementKind.receipt && costKopecks != null
+          ? _weightedAverageCost(p, deltaMilli, costKopecks)
+          : null;
+      final costChanged = newCost != null && newCost != p.costKopecks;
+
       await (db.update(
         db.products,
       )..where((t) => t.id.equals(productId))).write(
         ProductsCompanion(
           stockMilli: Value(nextStock),
-          // Для отчётов используем средневзвешенную себестоимость остатка.
-          costKopecks: kind == MovementKind.receipt && costKopecks != null
-              ? Value(_weightedAverageCost(p, deltaMilli, costKopecks))
-              : const Value.absent(),
-          updatedAt: Value(now),
+          costKopecks: costChanged ? Value(newCost) : const Value.absent(),
+          // Изменение одного остатка не является правкой карточки.
+          updatedAt: costChanged ? Value(now) : const Value.absent(),
         ),
       );
     });
@@ -285,7 +291,7 @@ class InventoryRepository {
       (db.select(db.products)..where((p) => p.id.equals(id))).getSingle();
 
   int _weightedAverageCost(Product product, int incomingMilli, int unitCost) {
-    if (product.stockMilli == 0) return unitCost;
+    if (product.stockMilli <= 0) return unitCost;
     final total = product.stockMilli + incomingMilli;
     final numerator =
         BigInt.from(product.stockMilli) * BigInt.from(product.costKopecks) +

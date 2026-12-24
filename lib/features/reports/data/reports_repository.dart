@@ -4,6 +4,8 @@ import '../../../core/database/app_database.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../orders/data/orders_repository.dart';
 import '../../orders/order_ext.dart';
+import '../../../core/utils/app_clock.dart';
+import '../../../core/utils/stable_id.dart';
 
 /// Одна строка проведённого заказа с товаром (для расчёта прибыли).
 class OrderLine {
@@ -161,7 +163,7 @@ class ReportsRepository {
             .getSingleOrNull();
     if (current == null) return;
 
-    final now = DateTime.now();
+    final now = AppClock.now();
     final deleted =
         await (db.update(db.sales)
               ..where((sale) => sale.id.equals(s.id) & sale.deletedAt.isNull()))
@@ -171,6 +173,7 @@ class ReportsRepository {
     if (deleted == 0) return;
 
     await inventory.applyMovement(
+      id: stableId('cancel-sale:${current.id}'),
       productId: current.productId,
       kind: MovementKind.adjustment,
       deltaMilli: current.qtyMilli,
@@ -195,7 +198,7 @@ class ReportsRepository {
   }
 
   Future<void> deleteExpense(Expense e) {
-    final now = DateTime.now();
+    final now = AppClock.now();
     return (db.update(db.expenses)..where((t) => t.id.equals(e.id))).write(
       ExpensesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
     );

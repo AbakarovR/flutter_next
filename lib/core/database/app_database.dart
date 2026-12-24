@@ -181,10 +181,10 @@ class AppDatabase extends _$AppDatabase {
       final clock = await customSelect(
         'SELECT trigger_version FROM sync_clock WHERE id = 1',
       ).getSingle();
-      if (clock.read<int>('trigger_version') < 2) {
+      if (clock.read<int>('trigger_version') < 3) {
         await _installSyncTriggers();
         await customStatement(
-          'UPDATE sync_clock SET trigger_version = 2 WHERE id = 1',
+          'UPDATE sync_clock SET trigger_version = 3 WHERE id = 1',
         );
       }
     },
@@ -214,9 +214,13 @@ class AppDatabase extends _$AppDatabase {
         await customStatement('''
           DROP TRIGGER IF EXISTS "${table}_sync_$suffix"
         ''');
+        final timing = table == 'products' && suffix == 'update'
+            ? 'UPDATE OF name, kind, unit, price_kopecks, cost_kopecks, '
+                  'min_stock_milli, gearbox, deleted_at'
+            : suffix.toUpperCase();
         await customStatement('''
           CREATE TRIGGER "${table}_sync_$suffix"
-          AFTER ${suffix.toUpperCase()} ON "$table"
+          AFTER $timing ON "$table"
           WHEN (SELECT suppress_outbox FROM sync_clock WHERE id = 1) = 0
           BEGIN
             UPDATE sync_clock SET version = version + 1 WHERE id = 1;
