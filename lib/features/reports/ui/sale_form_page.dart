@@ -1,6 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import '../../sync/data/online_stock.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/widgets/form_row.dart';
@@ -8,7 +8,6 @@ import '../../../core/widgets/round_button.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../../inventory/providers.dart';
 import '../../orders/ui/order_widgets.dart';
-import '../providers.dart';
 import '../../sync/providers.dart';
 
 /// Продажа выбранного товара без заказа. Больше остатка продать нельзя.
@@ -69,9 +68,15 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
       setState(() => _error = 'Укажите цену продажи больше нуля');
       return;
     }
-    final ok = await ref
-        .read(reportsRepositoryProvider)
-        .sell(_p, qtyMilli: qty, priceKopecks: price, note: _note.text);
+    final bool ok;
+    try {
+      ok = await ref
+          .read(onlineStockProvider)
+          .sell(_p, qtyMilli: qty, priceKopecks: price, note: _note.text);
+    } on ServerRejected catch (e) {
+      if (mounted) setState(() => _error = e.message);
+      return;
+    }
     if (!mounted) return;
     if (!ok) {
       setState(() => _error = 'Остаток изменился. Проверьте количество.');

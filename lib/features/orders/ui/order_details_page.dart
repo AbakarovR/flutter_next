@@ -22,6 +22,7 @@ import '../../payments/ui/order_payments_section.dart';
 import '../../payments/ui/payment_dialogs.dart';
 import '../../documents/ui/order_document_actions.dart';
 import '../../sync/providers.dart';
+import '../../sync/data/online_stock.dart';
 
 /// Строка «название слева, сумма справа» для блока итогов.
 Widget _sumRow(String title, int kopecks) => CupertinoListTile(
@@ -358,7 +359,7 @@ class OrderDetailsPage extends ConsumerWidget {
 
     final done = await runSafely(
       context,
-      () => repo.complete(orderId),
+      () => ref.read(onlineStockProvider).completeOrder(orderId),
       title: 'Не удалось провести заказ',
     );
     if (!done || !context.mounted) return;

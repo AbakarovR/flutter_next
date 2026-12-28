@@ -24,6 +24,8 @@ class OrderNotEditableException implements UserFacingException {
   String toString() => 'Заказ проведён: сначала верните его в работу.';
 }
 
+typedef PlannedMovement = ({String id, String productId, int deltaMilli});
+
 class OrdersRepository {
   OrdersRepository(this.db, this.inventory);
   final AppDatabase db;
@@ -349,98 +351,126 @@ class OrdersRepository {
     return result;
   }
 
+  /// Что спишется при проведении. Единственное место, где строятся id.
+  Future<({int total, List<PlannedMovement> movements})> planCompletion(
+    String orderId,
+  ) => db.transaction(() async {
+    final items = await _activeItems(orderId);
+    final need = <String, int>{};
+    for (final i in items) {
+      final p = i.productId;
+      if (p != null) {
+        need.update(p, (q) => q + i.qtyMilli, ifAbsent: () => i.qtyMilli);
+      }
+    }
+    final movements = <PlannedMovement>[];
+    for (final e in need.entries) {
+      final round = await _reopenRound(orderId, e.key);
+      movements.add((
+        id: stableId('sale:$orderId:${e.key}:$round'),
+        productId: e.key,
+        deltaMilli: -e.value,
+      ));
+    }
+    return (
+      total: items.fold<int>(0, (s, i) => s + i.sumKopecks),
+      movements: movements,
+    );
+  });
+
   /// Провести заказ: списать товары, записать снимок закупки, сменить статус,
   /// обновить пробег авто. Всё в одной транзакции.
-  Future<void> complete(String orderId) => db.transaction(() async {
-    final order = await _getOrder(orderId);
-    if (order.status == OrderStatus.completed) return;
-    final items = await _activeItems(orderId);
-    if (items.isEmpty) return;
+  Future<void> complete(String orderId, {bool serverConfirmed = false}) =>
+      db.transaction(() async {
+        final order = await _getOrder(orderId);
+        if (order.status == OrderStatus.completed) return;
+        final items = await _activeItems(orderId);
+        if (items.isEmpty) return;
 
-    // Сначала сверяем весь заказ по свежим остаткам в рамках транзакции.
-    // Суммирование по товару также защищает от повторяющихся строк заказа.
-    final requiredByProduct = <String, int>{};
-    for (final item in items) {
-      final productId = item.productId;
-      if (productId != null) {
-        requiredByProduct.update(
-          productId,
-          (qty) => qty + item.qtyMilli,
-          ifAbsent: () => item.qtyMilli,
-        );
-      }
-    }
-    final shortages = <StockShortage>[];
-    for (final entry in requiredByProduct.entries) {
-      final product = await (db.select(
-        db.products,
-      )..where((p) => p.id.equals(entry.key))).getSingle();
-      if (product.stockMilli < entry.value) {
-        shortages.add(
-          StockShortage(
-            productName: product.name,
-            availableMilli: product.stockMilli,
-            requiredMilli: entry.value,
-            unit: product.unit,
+        // Сначала сверяем весь заказ по свежим остаткам в рамках транзакции.
+        // Суммирование по товару также защищает от повторяющихся строк заказа.
+        final requiredByProduct = <String, int>{};
+        for (final item in items) {
+          final productId = item.productId;
+          if (productId != null) {
+            requiredByProduct.update(
+              productId,
+              (qty) => qty + item.qtyMilli,
+              ifAbsent: () => item.qtyMilli,
+            );
+          }
+        }
+        final shortages = <StockShortage>[];
+        for (final entry in requiredByProduct.entries) {
+          final product = await (db.select(
+            db.products,
+          )..where((p) => p.id.equals(entry.key))).getSingle();
+          if (product.stockMilli < entry.value) {
+            shortages.add(
+              StockShortage(
+                productName: product.name,
+                availableMilli: product.stockMilli,
+                requiredMilli: entry.value,
+                unit: product.unit,
+              ),
+            );
+          }
+        }
+        if (shortages.isNotEmpty && !serverConfirmed) {
+          throw InsufficientStockException(shortages);
+        }
+
+        // Id движений детерминированы, поэтому дважды товар не спишется.
+        for (final m in (await planCompletion(orderId)).movements) {
+          await inventory.applyMovement(
+            id: m.id,
+            productId: m.productId,
+            kind: MovementKind.sale,
+            deltaMilli: m.deltaMilli,
+            note: 'Заказ-наряд',
+            orderId: orderId,
+            allowNegative: serverConfirmed,
+          );
+        }
+
+        // Снимок закупочной цены: по нему считается прибыль в отчёте.
+        for (final i in items.where((i) => i.productId != null)) {
+          final p = await (db.select(
+            db.products,
+          )..where((t) => t.id.equals(i.productId!))).getSingle();
+          await (db.update(
+            db.orderItems,
+          )..where((t) => t.id.equals(i.id))).write(
+            OrderItemsCompanion(
+              costKopecks: Value(p.costKopecks),
+              updatedAt: Value(AppClock.now()),
+            ),
+          );
+        }
+
+        final completedAt = AppClock.now();
+        await (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
+          OrdersCompanion(
+            status: const Value(OrderStatus.completed),
+            completedAt: Value(completedAt),
+            totalKopecks: Value(items.fold<int>(0, (s, i) => s + i.sumKopecks)),
+            updatedAt: Value(completedAt),
           ),
         );
-      }
-    }
-    if (shortages.isNotEmpty) {
-      throw InsufficientStockException(shortages);
-    }
 
-    // Одно движение на товар за этот круг проведения. Id детерминирован:
-    // если тот же заказ проведут на другом устройстве, получится то же
-    // движение, и товар не спишется дважды.
-    for (final entry in requiredByProduct.entries) {
-      final round = await _reopenRound(orderId, entry.key);
-      await inventory.applyMovement(
-        id: stableId('sale:$orderId:${entry.key}:$round'),
-        productId: entry.key,
-        kind: MovementKind.sale,
-        deltaMilli: -entry.value, // минус = уходит со склада
-        note: 'Заказ-наряд',
-        orderId: orderId,
-      );
-    }
-
-    // Снимок закупочной цены: по нему считается прибыль в отчёте.
-    for (final i in items.where((i) => i.productId != null)) {
-      final p = await (db.select(
-        db.products,
-      )..where((t) => t.id.equals(i.productId!))).getSingle();
-      await (db.update(db.orderItems)..where((t) => t.id.equals(i.id))).write(
-        OrderItemsCompanion(
-          costKopecks: Value(p.costKopecks),
-          updatedAt: Value(AppClock.now()),
-        ),
-      );
-    }
-
-    final completedAt = AppClock.now();
-    await (db.update(db.orders)..where((o) => o.id.equals(orderId))).write(
-      OrdersCompanion(
-        status: const Value(OrderStatus.completed),
-        completedAt: Value(completedAt),
-        totalKopecks: Value(items.fold<int>(0, (s, i) => s + i.sumKopecks)),
-        updatedAt: Value(completedAt),
-      ),
-    );
-
-    // Пробег в карточке авто только растёт: меньшее значение не пишем.
-    final v = await (db.select(
-      db.vehicles,
-    )..where((t) => t.id.equals(order.vehicleId))).getSingle();
-    if (order.mileage > v.mileage) {
-      await (db.update(db.vehicles)..where((t) => t.id.equals(v.id))).write(
-        VehiclesCompanion(
-          mileage: Value(order.mileage),
-          updatedAt: Value(AppClock.now()),
-        ),
-      );
-    }
-  });
+        // Пробег в карточке авто только растёт: меньшее значение не пишем.
+        final v = await (db.select(
+          db.vehicles,
+        )..where((t) => t.id.equals(order.vehicleId))).getSingle();
+        if (order.mileage > v.mileage) {
+          await (db.update(db.vehicles)..where((t) => t.id.equals(v.id))).write(
+            VehiclesCompanion(
+              mileage: Value(order.mileage),
+              updatedAt: Value(AppClock.now()),
+            ),
+          );
+        }
+      });
 
   /// Вернуть заказ в работу. Товары возвращаются на склад.
   ///

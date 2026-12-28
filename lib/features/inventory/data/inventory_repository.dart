@@ -217,6 +217,7 @@ class InventoryRepository {
     String? note,
     String? orderId,
     String? id,
+    bool allowNegative = false,
   }) {
     final validDelta = switch (kind) {
       MovementKind.receipt => deltaMilli > 0,
@@ -240,7 +241,7 @@ class InventoryRepository {
       final nextStock = p.stockMilli + deltaMilli;
       // Запрещаем только расход в минус. Приход и возврат разрешены всегда,
       // иначе отрицательный остаток невозможно исправить.
-      if (deltaMilli < 0 && nextStock < 0) {
+      if (!allowNegative && deltaMilli < 0 && nextStock < 0) {
         throw InsufficientStockException([
           StockShortage(
             productName: p.name,

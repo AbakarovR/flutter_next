@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-
+import '../../../core/utils/stable_id.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/app_clock.dart';
 import '../../../core/utils/money.dart';
@@ -131,6 +131,7 @@ class PaymentsRepository {
     int amountKopecks,
     PaymentMethod method, {
     String? note,
+    String? id,
   }) {
     if (amountKopecks <= 0) {
       throw ArgumentError('Сумма оплаты должна быть больше нуля.');
@@ -163,6 +164,7 @@ class PaymentsRepository {
           .into(db.payments)
           .insert(
             PaymentsCompanion.insert(
+              id: id == null ? const Value.absent() : Value(id),
               orderId: orderId,
               amountKopecks: amountKopecks,
               method: Value(method),
@@ -178,7 +180,17 @@ class PaymentsRepository {
   Future<void> payRemaining(String orderId, PaymentMethod method) =>
       db.transaction(() async {
         final debt = await debtOf(orderId);
-        if (debt > 0) await addPayment(orderId, debt, method);
+        if (debt <= 0) return;
+        // Считаем и удалённые оплаты, чтобы id не повторился.
+        final all = await (db.select(
+          db.payments,
+        )..where((p) => p.orderId.equals(orderId))).get();
+        await addPayment(
+          orderId,
+          debt,
+          method,
+          id: stableId('pay-full:$orderId:${all.length}'),
+        );
       });
 
   /// Оплата записана по ошибке: убираем (мягкое удаление).

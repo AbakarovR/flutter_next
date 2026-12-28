@@ -126,11 +126,22 @@ class ReportsRepository {
     required int qtyMilli,
     required int priceKopecks,
     String? note,
+    String? saleId,
+    String? movementId,
+    bool serverConfirmed = false,
   }) => db.transaction(() async {
+    final id = saleId ?? newId();
+    final existing = await (db.select(
+      db.sales,
+    )..where((s) => s.id.equals(id))).getSingleOrNull();
+    if (existing != null) return true; // уже пришла из облака
+
     final fresh = await (db.select(
       db.products,
     )..where((t) => t.id.equals(p.id))).getSingle();
-    if (qtyMilli <= 0 || priceKopecks < 0 || fresh.stockMilli < qtyMilli) {
+    if (qtyMilli <= 0 ||
+        priceKopecks < 0 ||
+        (!serverConfirmed && fresh.stockMilli < qtyMilli)) {
       return false;
     }
 
@@ -138,19 +149,22 @@ class ReportsRepository {
         .into(db.sales)
         .insert(
           SalesCompanion.insert(
+            id: Value(id),
             productId: p.id,
-            title: fresh.name, // снимок названия
+            title: fresh.name,
             qtyMilli: qtyMilli,
-            priceKopecks: priceKopecks, // снимок цены
-            costKopecks: Value(fresh.costKopecks), // снимок закупки
+            priceKopecks: priceKopecks,
+            costKopecks: Value(fresh.costKopecks),
             note: Value(_clean(note)),
           ),
         );
     await inventory.applyMovement(
+      id: movementId,
       productId: p.id,
       kind: MovementKind.sale,
       deltaMilli: -qtyMilli,
       note: 'Продажа без заказа',
+      allowNegative: serverConfirmed,
     );
     return true;
   });
