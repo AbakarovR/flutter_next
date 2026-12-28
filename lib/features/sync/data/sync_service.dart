@@ -156,6 +156,20 @@ class SyncService {
 
   static bool _running = false;
 
+  static DateTime? _clockCheckedAt;
+
+  /// Часы сверяем раз в 10 минут или после перевода времени на устройстве.
+  Future<void> _syncClock() async {
+    final last = _clockCheckedAt;
+    if (last != null &&
+        DateTime.now().difference(last).abs() < const Duration(minutes: 10)) {
+      return;
+    }
+    final raw = await client.rpc('server_time');
+    AppClock.syncWithServer(DateTime.parse(raw.toString()));
+    _clockCheckedAt = DateTime.now();
+  }
+
   /// К какой мастерской привязана эта база (null, если ещё ни к какой).
   static Future<String?> boundWorkspace(AppDatabase db) async {
     final rows = await db
@@ -174,8 +188,7 @@ class SyncService {
     if (_running) return const SyncResult();
     _running = true;
     try {
-      final raw = await client.rpc('server_time');
-      AppClock.syncWithServer(DateTime.parse(raw.toString()));
+      await _syncClock();
 
       await _ensureBound(workspaceId, confirmedMerge);
       final push = await _push(workspaceId);
@@ -269,7 +282,7 @@ class SyncService {
       }
     }
     // Сверяем только после полной успешной отправки.
-    if (stats.failed == 0) {
+    if (stats.failed == 0 && pending.isNotEmpty) {
       try {
         await _reconcile(workspaceId, pending);
       } on PostgrestException catch (error) {

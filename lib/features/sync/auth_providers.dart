@@ -51,23 +51,32 @@ class Workshop {
 }
 
 /// Мастерская текущего пользователя (пока одна на аккаунт).
+/// Успешный ответ храним, пока не изменится сессия.
 final workshopProvider = FutureProvider.autoDispose<Workshop?>((ref) async {
   final session = ref.watch(sessionProvider).value;
   if (session == null) return null;
-  final client = await SupabaseGateway.client();
-  if (client == null) return null;
 
-  final rows = await client
-      .from('workshop_members')
-      .select('role, workshops(id, name)')
-      .order('created_at')
-      .limit(1);
-  if (rows.isEmpty) return null;
-  final row = rows.first;
-  final shop = row['workshops'] as Map<String, dynamic>;
-  return Workshop(
-    shop['id'] as String,
-    shop['name'] as String,
-    row['role'] as String,
-  );
+  final link = ref.keepAlive();
+  try {
+    final client = await SupabaseGateway.client();
+    final rows = await client
+        ?.from('workshop_members')
+        .select('role, workshops(id, name)')
+        .order('created_at')
+        .limit(1);
+    if (rows == null || rows.isEmpty) {
+      link.close(); // пустой ответ не запоминаем
+      return null;
+    }
+    final row = rows.first;
+    final shop = row['workshops'] as Map<String, dynamic>;
+    return Workshop(
+      shop['id'] as String,
+      shop['name'] as String,
+      row['role'] as String,
+    );
+  } catch (_) {
+    link.close(); // ошибку тоже: попробуем заново
+    rethrow;
+  }
 });

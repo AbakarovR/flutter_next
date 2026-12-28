@@ -125,48 +125,50 @@ class LiquidBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
     return Positioned.fill(
-      child: IgnorePointer(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: dark
-                      ? const [
-                          Color(0xFF0B1220),
-                          Color(0xFF101927),
-                          Color(0xFF090E17),
-                        ]
-                      : const [
-                          Color(0xFFF2F7FF),
-                          Color(0xFFEAF2FF),
-                          Color(0xFFF8F6FF),
-                        ],
+      child: RepaintBoundary(
+        child: IgnorePointer(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: dark
+                        ? const [
+                            Color(0xFF0B1220),
+                            Color(0xFF101927),
+                            Color(0xFF090E17),
+                          ]
+                        : const [
+                            Color(0xFFF2F7FF),
+                            Color(0xFFEAF2FF),
+                            Color(0xFFF8F6FF),
+                          ],
+                  ),
                 ),
               ),
-            ),
-            const Positioned(
-              top: -120,
-              right: -100,
-              child: _AmbientGlow(
-                size: 340,
-                light: Color(0x667FCBFF),
-                dark: Color(0x333B82F6),
+              const Positioned(
+                top: -120,
+                right: -100,
+                child: _AmbientGlow(
+                  size: 340,
+                  light: Color(0x667FCBFF),
+                  dark: Color(0x333B82F6),
+                ),
               ),
-            ),
-            const Positioned(
-              bottom: -210,
-              right: -70,
-              child: _AmbientGlow(
-                size: 400,
-                light: Color(0x6679D7F2),
-                dark: Color(0x2847C2D8),
+              const Positioned(
+                bottom: -210,
+                right: -70,
+                child: _AmbientGlow(
+                  size: 400,
+                  light: Color(0x6679D7F2),
+                  dark: Color(0x2847C2D8),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
