@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show compute;
 import 'backup_storage.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/user_error.dart';
@@ -28,6 +29,7 @@ class BackupSummary {
 
 /// Куда сохранить снимок перед восстановлением. В тестах подменяется.
 typedef SnapshotSink = Future<void> Function(String json);
+String _encodeBackup(Map<String, Object?> root) => jsonEncode(root);
 
 class BackupService {
   BackupService(this.db, {SnapshotSink? snapshotSink})
@@ -53,46 +55,49 @@ class BackupService {
   }
 
   /// Формирует согласованный снимок всех таблиц в одной транзакции чтения.
-  Future<String> createBackup() => db.transaction(() async {
-    final data = <String, Object?>{
-      'clients': [
-        for (final row in await db.select(db.clients).get()) row.toJson(),
-      ],
-      'vehicles': [
-        for (final row in await db.select(db.vehicles).get()) row.toJson(),
-      ],
-      'products': [
-        for (final row in await db.select(db.products).get()) row.toJson(),
-      ],
-      'orders': [
-        for (final row in await db.select(db.orders).get()) row.toJson(),
-      ],
-      'orderItems': [
-        for (final row in await db.select(db.orderItems).get()) row.toJson(),
-      ],
-      'stockMovements': [
-        for (final row in await db.select(db.stockMovements).get())
-          row.toJson(),
-      ],
-      'sales': [
-        for (final row in await db.select(db.sales).get()) row.toJson(),
-      ],
-      'expenses': [
-        for (final row in await db.select(db.expenses).get()) row.toJson(),
-      ],
+  Future<String> createBackup() async {
+    final data = await db.transaction(
+      () async => <String, Object?>{
+        'clients': [
+          for (final row in await db.select(db.clients).get()) row.toJson(),
+        ],
+        'vehicles': [
+          for (final row in await db.select(db.vehicles).get()) row.toJson(),
+        ],
+        'products': [
+          for (final row in await db.select(db.products).get()) row.toJson(),
+        ],
+        'orders': [
+          for (final row in await db.select(db.orders).get()) row.toJson(),
+        ],
+        'orderItems': [
+          for (final row in await db.select(db.orderItems).get()) row.toJson(),
+        ],
+        'stockMovements': [
+          for (final row in await db.select(db.stockMovements).get())
+            row.toJson(),
+        ],
+        'sales': [
+          for (final row in await db.select(db.sales).get()) row.toJson(),
+        ],
+        'expenses': [
+          for (final row in await db.select(db.expenses).get()) row.toJson(),
+        ],
 
-      'payments': [
-        for (final row in await db.select(db.payments).get()) row.toJson(),
-      ],
-    };
+        'payments': [
+          for (final row in await db.select(db.payments).get()) row.toJson(),
+        ],
+      },
+    );
 
-    return const JsonEncoder.withIndent('  ').convert({
+    // Кодируем уже вне транзакции: база и интерфейс не ждут.
+    return compute(_encodeBackup, <String, Object?>{
       'format': _format,
       'version': _version,
       'exportedAt': DateTime.now().toIso8601String(),
       'data': data,
     });
-  });
+  }
 
   /// Проверяет структуру и версии резервной копии до подтверждения замены БД.
   BackupSummary inspectBackup(String contents) {

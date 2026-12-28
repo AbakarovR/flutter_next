@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/money.dart';
@@ -28,6 +28,22 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
   static const _pageSize = 100;
 
   String _query = '';
+  Timer? _debounce;
+
+  /// Ждём паузу в наборе, чтобы не искать на каждую букву.
+  void _onSearch(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _query = value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
   int _tab = 0; // 0 все, 1 в работе, 2 проведены (порядок как у OrderStatus)
   int _completedLimit = _pageSize; // сколько проведённых заказов загружено
   List<OrderListItem>? _lastRecent; // чтобы список не мигал при «Показать ещё»
@@ -63,7 +79,9 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     }
 
     // Поиск ходит по всей истории. Пока она грузится, ищем среди последних.
-    final history = searching ? ref.watch(ordersSearchProvider).value : null;
+    final history = searching
+        ? ref.watch(ordersSearchProvider(_query.trim())).value
+        : null;
 
     // Сводка считается по последним заказам, поэтому не прыгает при поиске.
     final now = DateTime.now();
@@ -103,10 +121,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
           )
         else ...[
           const BackupReminder(),
-          SearchField(
-            'Имя клиента или госномер',
-            (v) => setState(() => _query = v),
-          ),
+          SearchField('Имя клиента или госномер', _onSearch),
           Segments<int>(
             value: _tab,
             items: const {0: 'Все', 1: 'В работе', 2: 'Проведены'},

@@ -21,9 +21,10 @@ final ordersRecentProvider = StreamProvider.autoDispose
     );
 
 /// Вся история. Подписка живёт, только пока в поиске есть запрос.
-final ordersSearchProvider = StreamProvider.autoDispose<List<OrderListItem>>(
-  (ref) => ref.watch(ordersRepositoryProvider).watchList(),
-);
+final ordersSearchProvider = StreamProvider.autoDispose
+    .family<List<OrderListItem>, String>(
+      (ref, query) => ref.watch(ordersRepositoryProvider).watchSearch(query),
+    );
 
 final orderProvider = StreamProvider.autoDispose.family<OrderListItem?, String>(
   (ref, id) => ref.watch(ordersRepositoryProvider).watchOrder(id),

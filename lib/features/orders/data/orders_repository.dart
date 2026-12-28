@@ -6,6 +6,7 @@ import '../../inventory/data/inventory_repository.dart';
 import '../order_ext.dart';
 import '../../../core/utils/stable_id.dart';
 import '../../../core/utils/app_clock.dart';
+import '../../../core/utils/plate.dart';
 
 /// Заказ вместе с клиентом и автомобилем: так экраны получают всё одним запросом.
 class OrderListItem {
@@ -45,12 +46,40 @@ class OrdersRepository {
     r.readTable(db.vehicles),
   );
 
-  Stream<List<OrderListItem>> watchList() =>
-      (_base()
-            ..where(db.orders.deletedAt.isNull())
-            ..orderBy([OrderingTerm.desc(db.orders.createdAt)]))
-          .map(_toItem)
-          .watch();
+  /// Поиск по всей истории. Имена сравниваем в Dart, потому что SQLite
+  /// не умеет менять регистр кириллицы. Целиком грузим только найденное.
+  Stream<List<OrderListItem>> watchSearch(String query, {int limit = 100}) {
+    final q = query.trim().toLowerCase();
+    final plate = normalizePlate(q);
+    return db
+        .customSelect(
+          'SELECT o.id AS id, c.name AS name, v.plate AS plate '
+          'FROM orders o '
+          'JOIN clients c ON c.id = o.client_id '
+          'JOIN vehicles v ON v.id = o.vehicle_id '
+          'WHERE o.deleted_at IS NULL '
+          'ORDER BY o.created_at DESC',
+          readsFrom: {db.orders, db.clients, db.vehicles},
+        )
+        .watch()
+        .asyncMap((rows) async {
+          final ids = <String>[];
+          for (final r in rows) {
+            final found =
+                r.read<String>('name').toLowerCase().contains(q) ||
+                (plate.isNotEmpty && r.read<String>('plate').contains(plate));
+            if (!found) continue;
+            ids.add(r.read<String>('id'));
+            if (ids.length == limit) break;
+          }
+          if (ids.isEmpty) return <OrderListItem>[];
+          return (_base()
+                ..where(db.orders.id.isIn(ids))
+                ..orderBy([OrderingTerm.desc(db.orders.createdAt)]))
+              .map(_toItem)
+              .get();
+        });
+  }
 
   /// Все заказы «В работе» и [completedLimit] последних проведённых.
   /// Остальная история в обычном списке не нужна: её находит поиск.
