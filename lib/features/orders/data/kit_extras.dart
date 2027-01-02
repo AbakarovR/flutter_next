@@ -3,7 +3,6 @@ import 'package:drift/drift.dart';
 import '../../../core/database/app_database.dart';
 import '../../inventory/product_ext.dart';
 import 'orders_repository.dart';
-import 'work_extras.dart';
 
 /// Что использовали в прошлый раз: товар и количество.
 class LastUsed {
@@ -67,32 +66,4 @@ extension KitExtras on OrdersRepository {
     }
     return LastKit(oil: oil, filterIds: filterIds);
   }
-
-  /// Добавляет комплект: масло, фильтры (по 1 шт) и работы.
-  /// Одна транзакция: добавится всё или ничего.
-  Future<void> addKit(
-    String orderId, {
-    required Product oil,
-    required int oilQtyMilli,
-    List<Product> filters = const [],
-    List<(String, int)> works = const [],
-  }) => db.transaction(() async {
-    await addProductItem(
-      orderId,
-      oil,
-      qtyMilli: oilQtyMilli,
-      priceKopecks: oil.priceKopecks,
-    );
-    for (final f in filters) {
-      await addProductItem(
-        orderId,
-        f,
-        qtyMilli: 1000,
-        priceKopecks: f.priceKopecks,
-      );
-    }
-    if (works.isNotEmpty) {
-      await addWorkItems(orderId, works);
-    }
-  });
 }
