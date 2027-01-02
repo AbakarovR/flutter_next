@@ -104,16 +104,20 @@ void main() {
     expect((await payments.watchDebts().first).single.debtKopecks, 360000);
   });
 
-  test('удаление заказа убирает и его оплаты', () async {
+  test('заказ с оплатой удалить нельзя, пока оплату не убрали', () async {
     final id = await order();
     await payments.payRemaining(id, PaymentMethod.cash);
     await orders.reopen(id);
-    await orders.softDeleteOrder(id);
 
-    final live = await (db.select(
-      db.payments,
-    )..where((p) => p.deletedAt.isNull())).get();
-    expect(live, isEmpty);
+    await expectLater(
+      orders.softDeleteOrder(id),
+      throwsA(isA<OrderHasPaymentsException>()),
+    );
+
+    await payments.removePayment(await db.select(db.payments).getSingle());
+    await orders.softDeleteOrder(id);
+    final deleted = await db.select(db.orders).getSingle();
+    expect(deleted.deletedAt, isNotNull);
   });
 
   test('бэкфил считает старые заказы оплаченными и идемпотентен', () async {

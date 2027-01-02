@@ -80,4 +80,31 @@ void main() {
     expect(target.readAsBytesSync(), [9, 9, 9, 9]);
     expect(legacy.existsSync(), isTrue);
   });
+
+  test('свежая копия v10 не удаляется из-за старых v7-v9', () async {
+    final backups = Directory('${dir.path}${sep}backups')..createSync();
+    for (final name in [
+      'pre-migration-v7-2025-01-01T10-00-00.sqlite',
+      'pre-migration-v8-2025-02-01T10-00-00.sqlite',
+      'pre-migration-v9-2025-03-01T10-00-00.sqlite',
+    ]) {
+      File('${backups.path}$sep$name').writeAsStringSync('old');
+    }
+    final file = await createDbFile();
+
+    await DatabaseFiles.snapshotBeforeMigration(
+      file.path,
+      AppDatabase.currentSchemaVersion + 1,
+      backupsDir: backups.path,
+    );
+
+    final names = [
+      for (final f in backups.listSync().whereType<File>())
+        f.uri.pathSegments.last,
+    ];
+    final fresh = 'pre-migration-v${AppDatabase.currentSchemaVersion}-';
+    expect(names, hasLength(3));
+    expect(names.any((n) => n.startsWith(fresh)), isTrue);
+    expect(names.any((n) => n.startsWith('pre-migration-v7-')), isFalse);
+  });
 }
