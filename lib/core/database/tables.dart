@@ -32,6 +32,8 @@ enum ProductKind {
   sparkPlug,
   ignitionCoil,
   ignitionModule,
+  fuelFilter,
+  drainWasher,
 }
 
 /// Тип коробки передач (для масла КПП).

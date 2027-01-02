@@ -10,6 +10,7 @@ import '../../inventory/ui/inventory_widgets.dart';
 import '../../inventory/ui/product_filter.dart';
 import '../providers.dart';
 import 'order_item_form_page.dart';
+import '../../../core/widgets/safe_action.dart';
 
 /// Выбор товаров со склада для заказа. Окно НЕ закрывается после добавления:
 /// можно добавить сколько угодно товаров и нажать «Готово».
@@ -30,6 +31,9 @@ class _ProductPickerPageState extends ConsumerState<ProductPickerPage> {
   /// По этому снимку работают «Сбросить» и «Отмена».
   Map<String, int>? _base;
 
+  /// Сами строки заказа на тот же момент: по ним восстанавливаем точно.
+  List<OrderItem> _snapshot = const [];
+
   void _changeFilter(ProductFilter filter) => setState(() {
     _filter = filter;
     _query = '';
@@ -39,7 +43,12 @@ class _ProductPickerPageState extends ConsumerState<ProductPickerPage> {
   void initState() {
     super.initState();
     ref.read(orderItemsProvider(widget.orderId).future).then((items) {
-      if (mounted) setState(() => _base = _qtyByProduct(items));
+      if (mounted) {
+        setState(() {
+          _snapshot = items;
+          _base = _qtyByProduct(items);
+        });
+      }
     });
   }
 
@@ -101,74 +110,36 @@ class _ProductPickerPageState extends ConsumerState<ProductPickerPage> {
     return repo.removeItem(item);
   }
 
-  /// Возвращает заказ к снимку [base] без вопросов.
-  Future<void> _revert(
-    Map<String, int> base,
-    Map<String, Product> products,
-  ) async {
-    final repo = ref.read(ordersRepositoryProvider);
-    final now = _qtyByProduct(
-      await ref.read(orderItemsProvider(widget.orderId).future),
-    );
-
-    for (final id in {...base.keys, ...now.keys}) {
-      final target = base[id] ?? 0;
-      if ((now[id] ?? 0) == target) continue;
-      final items = await ref.read(orderItemsProvider(widget.orderId).future);
-      final item = items.where((i) => i.productId == id).firstOrNull;
-      final p = products[id];
-
-      if (item == null) {
-        if (p != null && target > 0) {
-          await repo.addProductItem(
-            widget.orderId,
-            p,
-            qtyMilli: target,
-            priceKopecks: p.priceKopecks,
-          );
-        }
-      } else if (target == 0) {
-        await repo.removeItem(item);
-      } else {
-        await repo.updateItem(
-          item,
-          title: item.title,
-          qtyMilli: target,
-          priceKopecks: item.priceKopecks,
-        );
-      }
-    }
-  }
+  /// Возвращает заказ к состоянию на момент открытия окна.
+  Future<void> _revert() => runSafely(
+    context,
+    () => ref
+        .read(ordersRepositoryProvider)
+        .restoreProductItems(widget.orderId, _snapshot),
+  );
 
   /// «Сбросить добавленное»: спрашиваем и откатываем, окно остаётся открытым.
-  Future<void> _reset(
-    Map<String, int> base,
-    Map<String, Product> products,
-  ) async {
+  Future<void> _reset() async {
     final ok = await confirm(
       context,
       'Сбросить добавленное?',
       'Заказ вернётся к тому, что было до открытия этого окна.',
       action: 'Сбросить',
     );
-    if (ok) await _revert(base, products);
+    if (ok && mounted) await _revert();
   }
 
-  /// «Отмена»: если что-то добавляли, спрашиваем, откатываем и закрываем.
-  Future<void> _cancel(
-    Map<String, int>? base,
-    Map<String, int> now,
-    Map<String, Product> products,
-  ) async {
+  /// «Отмена»: если что-то меняли, спрашиваем, откатываем и закрываем.
+  Future<void> _cancel(Map<String, int>? base, Map<String, int> now) async {
     if (base != null && _differs(base, now)) {
       final ok = await confirm(
         context,
-        'Отменить добавленное?',
-        'Всё, что вы добавили в этом окне, будет убрано из заказа.',
+        'Отменить изменения?',
+        'Заказ вернётся к тому, что было до открытия этого окна.',
         action: 'Отменить',
       );
-      if (!ok) return;
-      await _revert(base, products);
+      if (!ok || !mounted) return;
+      await _revert();
     }
     if (mounted) Navigator.pop(context);
   }
@@ -188,7 +159,6 @@ class _ProductPickerPageState extends ConsumerState<ProductPickerPage> {
     final inOrder = _qtyByProduct(
       ref.watch(orderItemsProvider(widget.orderId)).value ?? <OrderItem>[],
     );
-    final products = {for (final p in all) p.id: p};
 
     final base = _base;
     final changed = base != null && _differs(base, inOrder);
@@ -200,10 +170,7 @@ class _ProductPickerPageState extends ConsumerState<ProductPickerPage> {
 
     return AppPage(
       title: 'Добавить товар',
-      leading: NavTextButton(
-        'Отмена',
-        onTap: () => _cancel(base, inOrder, products),
-      ),
+      leading: NavTextButton('Отмена', onTap: () => _cancel(base, inOrder)),
       trailing: NavTextButton(
         'Готово',
         onTap: () => Navigator.pop(context),
@@ -230,7 +197,7 @@ class _ProductPickerPageState extends ConsumerState<ProductPickerPage> {
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   color: CupertinoColors.systemRed.withAlpha(30),
                   borderRadius: BorderRadius.circular(16),
-                  onPressed: () => _reset(base, products),
+                  onPressed: () => _reset,
                   child: const Text(
                     'Сбросить добавленное',
                     style: TextStyle(

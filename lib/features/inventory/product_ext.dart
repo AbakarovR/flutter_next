@@ -9,6 +9,8 @@ extension ProductKindX on ProductKind {
     ProductKind.filter || ProductKind.oilFilter => 'Масляный фильтр',
     ProductKind.airFilter => 'Воздушный фильтр',
     ProductKind.cabinFilter => 'Салонный фильтр',
+    ProductKind.fuelFilter => 'Топливный фильтр',
+    ProductKind.drainWasher => 'Шайба сливной пробки',
     ProductKind.fluid || ProductKind.antifreeze => 'Антифриз',
     ProductKind.tosol => 'Тосол',
     ProductKind.distilledWater => 'Дистиллированная вода',
@@ -35,7 +37,8 @@ extension ProductKindX on ProductKind {
       this == ProductKind.filter ||
       this == ProductKind.oilFilter ||
       this == ProductKind.airFilter ||
-      this == ProductKind.cabinFilter;
+      this == ProductKind.cabinFilter ||
+      this == ProductKind.fuelFilter;
 
   bool get isFluid =>
       this == ProductKind.fluid ||
@@ -49,7 +52,8 @@ extension ProductKindX on ProductKind {
       this == ProductKind.other ||
       this == ProductKind.sparkPlug ||
       this == ProductKind.ignitionCoil ||
-      this == ProductKind.ignitionModule;
+      this == ProductKind.ignitionModule ||
+      this == ProductKind.drainWasher;
 
   String get defaultUnit => isLiquid ? 'л' : 'шт';
 
@@ -58,7 +62,8 @@ extension ProductKindX on ProductKind {
     ProductKind.filter ||
     ProductKind.oilFilter ||
     ProductKind.airFilter ||
-    ProductKind.cabinFilter => CupertinoIcons.circle_grid_3x3_fill,
+    ProductKind.cabinFilter ||
+    ProductKind.fuelFilter => CupertinoIcons.circle_grid_3x3_fill,
     ProductKind.fluid ||
     ProductKind.antifreeze ||
     ProductKind.tosol ||
@@ -69,7 +74,8 @@ extension ProductKindX on ProductKind {
     ProductKind.other ||
     ProductKind.sparkPlug ||
     ProductKind.ignitionCoil ||
-    ProductKind.ignitionModule => CupertinoIcons.cube_box_fill,
+    ProductKind.ignitionModule ||
+    ProductKind.drainWasher => CupertinoIcons.cube_box_fill,
   };
 
   Color get color => switch (this) {
@@ -77,7 +83,8 @@ extension ProductKindX on ProductKind {
     ProductKind.filter ||
     ProductKind.oilFilter ||
     ProductKind.airFilter ||
-    ProductKind.cabinFilter => CupertinoColors.systemTeal,
+    ProductKind.cabinFilter ||
+    ProductKind.fuelFilter => CupertinoColors.systemTeal,
     ProductKind.fluid ||
     ProductKind.antifreeze ||
     ProductKind.tosol ||
@@ -88,7 +95,8 @@ extension ProductKindX on ProductKind {
     ProductKind.other ||
     ProductKind.sparkPlug ||
     ProductKind.ignitionCoil ||
-    ProductKind.ignitionModule => CupertinoColors.systemIndigo,
+    ProductKind.ignitionModule ||
+    ProductKind.drainWasher => CupertinoColors.systemIndigo,
   };
 }
 

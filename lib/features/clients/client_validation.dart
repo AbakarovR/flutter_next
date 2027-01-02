@@ -8,11 +8,15 @@ class ClientValidation {
     final name = cleanText(value);
     if (name.length < 2) return 'Укажите имя клиента полностью';
     if (name.length > 80) return 'Имя не должно быть длиннее 80 символов';
+    if (!RegExp(r'\p{L}', unicode: true).hasMatch(name)) {
+      return 'В имени должны быть буквы';
+    }
+    // Кавычки, цифры и № нужны для организаций: ООО «Ромашка», Гараж №5.
     if (!RegExp(
-      r"^[\p{L}\p{M}][\p{L}\p{M} .'-]*$",
+      r'''^[\p{L}\p{M}\p{N} .,'"«»“”„()№&+/\-]+$''',
       unicode: true,
     ).hasMatch(name)) {
-      return 'В имени используйте буквы, пробелы и дефис';
+      return 'В имени есть недопустимые символы';
     }
     return null;
   }

@@ -29,20 +29,11 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   Product? get _p => widget.product;
 
   late _Type _type = switch (_p?.kind) {
-    ProductKind.filter ||
-    ProductKind.oilFilter ||
-    ProductKind.airFilter ||
-    ProductKind.cabinFilter => _Type.filter,
-    ProductKind.fluid ||
-    ProductKind.antifreeze ||
-    ProductKind.tosol ||
-    ProductKind.distilledWater ||
-    ProductKind.washerFluid ||
-    ProductKind.brakeFluid => _Type.fluid,
-    ProductKind.other ||
-    ProductKind.sparkPlug ||
-    ProductKind.ignitionCoil ||
-    ProductKind.ignitionModule => _Type.other,
+    // Сначала смотрим на вид уже существующего товара.
+    final k? when k.isFilter => _Type.filter,
+    final k? when k.isFluid => _Type.fluid,
+    final k? when k.isOther => _Type.other,
+    // Новый товар (или масло): берём вкладку, с которой открыли форму.
     _ => switch (widget.initialFilter?.tab) {
       TopTab.filter => _Type.filter,
       TopTab.fluid => _Type.fluid,
@@ -103,6 +94,8 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     ProductKind.filter || ProductKind.oilFilter => 'Например: Mann W 712',
     ProductKind.airFilter => 'Например: Воздушный фильтр Mann',
     ProductKind.cabinFilter => 'Например: Салонный фильтр Mann',
+    ProductKind.fuelFilter => 'Например: Топливный фильтр Mann',
+    ProductKind.drainWasher => 'Например: Шайба медная 14×20',
     ProductKind.fluid ||
     ProductKind.antifreeze => 'Например: Антифриз Felix G12',
     ProductKind.tosol => 'Например: Тосол А-40',
@@ -121,6 +114,8 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     ProductKind.filter || ProductKind.oilFilter => 'Масляный фильтр и артикул.',
     ProductKind.airFilter => 'Воздушный фильтр и артикул.',
     ProductKind.cabinFilter => 'Салонный фильтр и артикул.',
+    ProductKind.fuelFilter => 'Топливный фильтр и артикул.',
+    ProductKind.drainWasher => 'Шайба или прокладка: размер резьбы.',
     ProductKind.fluid || ProductKind.antifreeze => 'Антифриз.',
     ProductKind.tosol => 'Тосол.',
     ProductKind.distilledWater => 'Дистиллированная вода.',

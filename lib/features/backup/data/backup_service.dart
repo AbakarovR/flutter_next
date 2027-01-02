@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'backup_storage.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/user_error.dart';
+import '../../documents/shop_profile.dart';
 
 class BackupFormatException implements UserFacingException {
   const BackupFormatException(this.message);
@@ -96,6 +97,7 @@ class BackupService {
       'version': _version,
       'exportedAt': DateTime.now().toIso8601String(),
       'data': data,
+      'shop': (await ShopProfileStorage.load()).toJson(),
     });
   }
 
@@ -179,6 +181,7 @@ class BackupService {
         await db.requeueAllForSync();
       }
     });
+    await ShopProfileStorage.restoreFromBackup(contents);
     _previousSnapshot = snapshot;
   }
 

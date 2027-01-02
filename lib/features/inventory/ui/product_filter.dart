@@ -105,9 +105,10 @@ class ProductFilterBar extends StatelessWidget {
                 PillTabs<ProductKind>(
                   value: f.filterKind,
                   items: const {
-                    ProductKind.oilFilter: 'Масляный',
-                    ProductKind.airFilter: 'Воздушный',
-                    ProductKind.cabinFilter: 'Салонный',
+                    ProductKind.oilFilter: 'Масляный фильтр',
+                    ProductKind.airFilter: 'Воздушный фильтр',
+                    ProductKind.cabinFilter: 'Салонный фильтр',
+                    ProductKind.fuelFilter: 'Топливный фильтр',
                   },
                   onChanged: (kind) =>
                       onChanged(ProductFilter(tab: f.tab, filterKind: kind)),
@@ -119,8 +120,8 @@ class ProductFilterBar extends StatelessWidget {
                     ProductKind.antifreeze: 'Антифриз',
                     ProductKind.tosol: 'Тосол',
                     ProductKind.distilledWater: 'Дист. вода',
-                    ProductKind.washerFluid: 'Омывающая',
-                    ProductKind.brakeFluid: 'Тормозная',
+                    ProductKind.washerFluid: 'Омывающая жидкость',
+                    ProductKind.brakeFluid: 'Тормозная жидкость',
                   },
                   onChanged: (kind) =>
                       onChanged(ProductFilter(tab: f.tab, fluidKind: kind)),
@@ -129,9 +130,10 @@ class ProductFilterBar extends StatelessWidget {
                 PillTabs<ProductKind>(
                   value: f.otherKind,
                   items: const {
-                    ProductKind.sparkPlug: 'Свечи',
-                    ProductKind.ignitionCoil: 'Катушка',
-                    ProductKind.ignitionModule: 'Модуль',
+                    ProductKind.sparkPlug: 'Свечи зажигания',
+                    ProductKind.ignitionCoil: 'Катушка зажигания',
+                    ProductKind.ignitionModule: 'Модуль зажигания',
+                    ProductKind.drainWasher: 'Шайбы сливной пробки',
                   },
                   onChanged: (kind) =>
                       onChanged(ProductFilter(tab: f.tab, otherKind: kind)),

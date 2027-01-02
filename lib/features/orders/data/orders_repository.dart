@@ -314,6 +314,39 @@ class OrdersRepository {
     await _recalc(item.orderId);
   });
 
+  /// Возвращает товарные строки заказа к снимку [snapshot]: те же строки,
+  /// количества и цены. Строки, добавленные позже, убираются.
+  Future<void> restoreProductItems(String orderId, List<OrderItem> snapshot) =>
+      db.transaction(() async {
+        await _requireDraft(orderId);
+        final now = AppClock.now();
+        // Сначала убираем все товарные строки...
+        await (db.update(db.orderItems)..where(
+              (i) =>
+                  i.orderId.equals(orderId) &
+                  i.kind.equalsValue(ItemKind.product) &
+                  i.deletedAt.isNull(),
+            ))
+            .write(
+              OrderItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+            );
+        // ...затем возвращаем те, что были, с прежними значениями.
+        for (final item in snapshot.where((i) => i.kind == ItemKind.product)) {
+          await (db.update(
+            db.orderItems,
+          )..where((i) => i.id.equals(item.id))).write(
+            OrderItemsCompanion(
+              title: Value(item.title),
+              qtyMilli: Value(item.qtyMilli),
+              priceKopecks: Value(item.priceKopecks),
+              deletedAt: const Value(null),
+              updatedAt: Value(now),
+            ),
+          );
+        }
+        await _recalc(orderId);
+      });
+
   Future<void> setMileage(String orderId, int km) {
     if (km < 0 || km > 10000000) {
       throw ArgumentError('Пробег должен быть от 0 до 10 000 000 км.');
