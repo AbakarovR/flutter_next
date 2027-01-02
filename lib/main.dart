@@ -38,13 +38,10 @@ Future<void> main() async {
   // к мастерской.
   container.read(syncSchedulerProvider);
 
-  // Через несколько секунд после запуска, чтобы не мешать первому кадру.
-  unawaited(
-    Future<void>.delayed(
-      const Duration(seconds: 5),
-      () => AutoBackup(container.read(backupServiceProvider)).runIfDue(),
-    ),
-  );
+  // Первая проверка через 5 секунд, дальше раз в час. Копия пишется раз в сутки.
+  final autoBackup = AutoBackup(container.read(backupServiceProvider));
+  Timer(const Duration(seconds: 5), autoBackup.runIfDue);
+  Timer.periodic(const Duration(hours: 1), (_) => autoBackup.runIfDue());
 
   runApp(
     UncontrolledProviderScope(container: container, child: const OilProApp()),

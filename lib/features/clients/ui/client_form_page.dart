@@ -7,6 +7,8 @@ import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/ui_kit.dart';
 import '../client_validation.dart';
 import '../providers.dart';
+import '../../../core/widgets/safe_action.dart';
+import '../../../core/widgets/save_guard.dart';
 
 /// Одна форма для двух случаев: client == null → новый клиент,
 /// иначе изменение существующего.
@@ -18,7 +20,8 @@ class ClientFormPage extends ConsumerStatefulWidget {
   ConsumerState<ClientFormPage> createState() => _ClientFormPageState();
 }
 
-class _ClientFormPageState extends ConsumerState<ClientFormPage> {
+class _ClientFormPageState extends ConsumerState<ClientFormPage>
+    with SaveGuard<ClientFormPage> {
   late final _name = TextEditingController(text: widget.client?.name);
   late final _phone = TextEditingController(text: widget.client?.phone);
   late final _note = TextEditingController(text: widget.client?.note);
@@ -77,7 +80,11 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
           onTap: () => Navigator.of(context).pop(),
         ),
         middle: Text(_isNew ? 'Новый клиент' : 'Изменить клиента'),
-        trailing: NavTextButton('Готово', primary: true, onTap: _save),
+        trailing: NavTextButton(
+          'Готово',
+          primary: true,
+          onTap: () => runSafely(context, () => guarded(_save)),
+        ),
       ),
       child: Stack(
         children: [

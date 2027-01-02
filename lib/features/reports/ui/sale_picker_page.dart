@@ -67,10 +67,10 @@ class _SalePickerPageState extends ConsumerState<SalePickerPage> {
       SearchField(
         'Найти товар в этом разделе',
         (v) => setState(() => _query = v),
-        key: ObjectKey(_filter),
+        key: ValueKey(('search', _filter)),
       ),
       ProductFilterBar(
-        key: ObjectKey(_filter),
+        key: ValueKey(('filter', _filter)),
         filter: _filter,
         showAll: false,
         onChanged: _changeFilter,

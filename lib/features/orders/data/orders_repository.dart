@@ -24,6 +24,16 @@ class OrderNotEditableException implements UserFacingException {
   String toString() => 'Заказ проведён: сначала верните его в работу.';
 }
 
+/// Заказ с принятыми деньгами нельзя удалить: сумма молча пропала бы из кассы.
+class OrderHasPaymentsException implements UserFacingException {
+  const OrderHasPaymentsException();
+
+  @override
+  String toString() =>
+      'По заказу записана оплата. Если деньги вернули клиенту или она внесена '
+      'по ошибке, сначала уберите её в заказе свайпом, потом удалите заказ.';
+}
+
 typedef PlannedMovement = ({String id, String productId, int deltaMilli});
 
 class OrdersRepository {
@@ -316,15 +326,18 @@ class OrdersRepository {
     });
   }
 
-  /// Удалять можно только заказ «В работе»: проведённый сначала возвращаем.
+  /// Удалять можно только заказ «В работе» без оплат.
   Future<void> softDeleteOrder(String id) => db.transaction(() async {
     if ((await _getOrder(id)).status != OrderStatus.draft) return;
+    final paid =
+        await (db.select(db.payments)
+              ..where((p) => p.orderId.equals(id) & p.deletedAt.isNull())
+              ..limit(1))
+            .get();
+    if (paid.isNotEmpty) throw const OrderHasPaymentsException();
     final now = AppClock.now();
     await (db.update(db.orderItems)..where((i) => i.orderId.equals(id))).write(
       OrderItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
-    );
-    await (db.update(db.payments)..where((p) => p.orderId.equals(id))).write(
-      PaymentsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
     );
     await (db.update(db.orders)..where((o) => o.id.equals(id))).write(
       OrdersCompanion(deletedAt: Value(now), updatedAt: Value(now)),

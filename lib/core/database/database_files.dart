@@ -123,13 +123,20 @@ class DatabaseFiles {
         )
         .cast<File>()
         .toList();
-    files.sort((a, b) => b.path.compareTo(a.path));
+    // Сортируем по дате в имени. Сравнивать имена целиком нельзя: как строка
+    // «v10» меньше «v9», и самая свежая копия удалялась бы первой.
+    files.sort((a, b) => _stampIn(b).compareTo(_stampIn(a)));
     for (final old in files.skip(_keepPreMigration)) {
       await old.delete();
       final journal = File('${old.path}-journal');
       if (await journal.exists()) await journal.delete();
     }
   }
+
+  static final _stampPattern = RegExp(r'\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}');
+
+  static String _stampIn(File file) =>
+      _stampPattern.firstMatch(file.uri.pathSegments.last)?.group(0) ?? '';
 
   static String _stamp(DateTime d) =>
       d.toIso8601String().replaceAll(':', '-').split('.').first;

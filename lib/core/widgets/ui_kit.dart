@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'dart:async';
 import 'glass.dart';
 import 'pill_tabs.dart';
+import 'safe_action.dart';
 
 const _grey = CupertinoColors.systemGrey;
 
@@ -209,7 +210,10 @@ class _FormPageState extends State<FormPage> {
     if (_saving) return;
     _saving = true;
     try {
-      await widget.onSave();
+      // Без этого ошибка сохранения уходила только в журнал.
+      await runSafely(context, () async {
+        await widget.onSave();
+      }, title: 'Не удалось сохранить');
     } finally {
       _saving = false;
     }

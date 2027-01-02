@@ -100,7 +100,7 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
       children: [
         if (all.isEmpty) ...[
           ProductFilterBar(
-            key: ObjectKey(_filter),
+            key: ValueKey(('filter', _filter)),
             filter: _filter,
             showAll: false,
             onChanged: _changeFilter,
@@ -118,10 +118,10 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
               _query = v;
               _limit = _pageSize;
             }),
-            key: ObjectKey(_filter),
+            key: ValueKey(('search', _filter)),
           ),
           ProductFilterBar(
-            key: ObjectKey(_filter),
+            key: ValueKey(('filter', _filter)),
             filter: _filter,
             showAll: false,
             onChanged: _changeFilter,

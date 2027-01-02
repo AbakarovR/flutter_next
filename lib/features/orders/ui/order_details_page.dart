@@ -140,8 +140,13 @@ class OrderDetailsPage extends ConsumerWidget {
               )) {
                 return;
               }
-              await repo.softDeleteOrder(orderId);
-              if (context.mounted) Navigator.pop(context);
+              if (!context.mounted) return;
+              final deleted = await runSafely(
+                context,
+                () => repo.softDeleteOrder(orderId),
+                title: 'Нельзя удалить',
+              );
+              if (deleted && context.mounted) Navigator.pop(context);
             }, color: CupertinoColors.systemRed),
           ])
         else

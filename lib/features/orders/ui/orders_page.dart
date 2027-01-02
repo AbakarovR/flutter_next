@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
@@ -16,6 +15,7 @@ import 'order_details_page.dart';
 import 'order_widgets.dart';
 import '../../payments/providers.dart';
 import '../../backup/ui/backup_reminder.dart';
+import '../../../core/widgets/safe_action.dart';
 
 class OrdersPage extends ConsumerStatefulWidget {
   const OrdersPage({super.key});
@@ -28,21 +28,6 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
   static const _pageSize = 100;
 
   String _query = '';
-  Timer? _debounce;
-
-  /// Ждём паузу в наборе, чтобы не искать на каждую букву.
-  void _onSearch(String value) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 250), () {
-      if (mounted) setState(() => _query = value);
-    });
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
 
   int _tab = 0; // 0 все, 1 в работе, 2 проведены (порядок как у OrderStatus)
   int _completedLimit = _pageSize; // сколько проведённых заказов загружено
@@ -121,7 +106,10 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
           )
         else ...[
           const BackupReminder(),
-          SearchField('Имя клиента или госномер', _onSearch),
+          SearchField(
+            'Имя клиента или госномер',
+            (v) => setState(() => _query = v),
+          ),
           Segments<int>(
             value: _tab,
             items: const {0: 'Все', 1: 'В работе', 2: 'Проведены'},
@@ -185,6 +173,20 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             ),
         ],
       ],
+    );
+  }
+
+  Future<void> _deleteDraft(OrderListItem i) async {
+    final ok = await confirm(
+      context,
+      'Удалить заказ?',
+      '${i.vehicle.plate} · ${i.client.name}',
+    );
+    if (!ok || !mounted) return;
+    await runSafely(
+      context,
+      () => ref.read(ordersRepositoryProvider).softDeleteOrder(i.order.id),
+      title: 'Нельзя удалить',
     );
   }
 
@@ -253,10 +255,11 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
         padding: const EdgeInsets.only(right: 20),
         child: const Icon(CupertinoIcons.delete, color: CupertinoColors.white),
       ),
-      confirmDismiss: (_) =>
-          confirm(context, 'Удалить заказ?', '${v.plate} · ${i.client.name}'),
-      onDismissed: (_) =>
-          ref.read(ordersRepositoryProvider).softDeleteOrder(o.id),
+      confirmDismiss: (_) async {
+        await _deleteDraft(i);
+        // false: строку уберёт сам список, когда обновится база.
+        return false;
+      },
       child: tile,
     );
   }
